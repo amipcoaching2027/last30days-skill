@@ -35,7 +35,9 @@ are `supported`, `contradicted`, and `insufficient_evidence`. Invalid or failed
 judgments cannot certify a claim. No workflow judgment grants permissions or
 changes test and release approval controls.
 
-The default `--judgment-mode batch` sends at most one `judge_batch` request per
+The default `--judgment-mode individual` assesses each eligible claim in a
+separate model call. Experimental `--judgment-mode batch` is an explicit opt-in
+and sends at most one `judge_batch` request per
 round that has claims with valid attribution. The request contains the topic,
 relevant questions, claim IDs and citations, and a shared evidence context. Its
 response contains individual `{claim_id, verdict, reason}` judgments. Each
@@ -44,9 +46,9 @@ does not assign one verdict to the whole investigation. Unknown or duplicate
 IDs and malformed judgments invalidate the batch. Missing judgments leave the
 affected claims at `insufficient_evidence` and are recorded as missing.
 
-Use `--judgment-mode individual` to retain the earlier one-call-per-claim path
-for controlled comparison. Both modes share the same evidence, serialized
-context, search, page-read, deadline and model-attempt limits. Batch mode makes
+Use explicit mode flags for a controlled comparison. Both modes share the same
+evidence, serialized context, search, page-read, deadline and model-attempt
+limits. Batch mode makes
 no additional individual calls after a failed, incomplete or oversized batch.
 For two rounds with six eligible claims each, the semantic call schedule can be
 one plan, two extractions and two batch judgments, instead of twelve individual
@@ -61,6 +63,21 @@ Each investigation has a finite question set and finite limits. Coverage means
 resolution of those questions under the implemented policy, not that all
 possible questions or sources were considered. Reports retain their stop reason,
 source availability, truncated evidence, and remaining uncertainty.
+
+The bounded repair candidate treats an extractor's valid, explicit follow-up
+gap for a known question as an unresolved part of that question. A supported
+claim about one part of a question cannot erase a declared gap about another
+part. Such a gap blocks `coverage_complete`; existing budgets can still stop
+the run with the question unresolved. Unknown question IDs or malformed gap
+rows do not authorize new work.
+
+Later extractions receive a compact view of prior supported claims and their
+cited spans so that a follow-up can extend an earlier answer without losing
+its context. This does not retain earlier judgments as current findings. The
+latest extraction supplies the current claim ledger; every returned claim is
+checked again for attribution, quote membership and contextual support. A
+claim omitted from the latest ledger is not silently restored. Prior context,
+new evidence and new claims share the same context and claim caps.
 
 ## Evidence and semantic support
 
@@ -139,6 +156,20 @@ against adaptive output on the same labeled task set. Adopt semantic filtering
 only when its measured false support rate, latency, cost, and data exposure meet
 the intended use. Evaluation and test results do not authorize deployment or a
 release automatically.
+
+The first frozen batch candidate failed its recall-preservation gate: recall of
+expected facts was **12/15**, compared with **15/15** for the contemporary individual
+control, despite 100% supported-claim precision under that rubric. The public
+PR therefore retains `individual` as its default. This result is separate from
+the earlier pilot stopped by a 12-call cap.
+
+That failed evaluation remains part of the record; a repair does not turn it
+into a successful result. Any follow-up repair evaluation is
+exploratory after development feedback and uses a fresh held-out case. Old
+control outputs reused for comparison are noncontemporaneous and cannot
+isolate the effect of the repair from source, scheduling or model variation.
+No repaired-candidate result is claimed here; failed adoption retains the
+individual default.
 
 See the [reproducible research comparison](research-benchmark.md) for the
 immutable upstream acquisition runner and the live model-comparison prerequisites.

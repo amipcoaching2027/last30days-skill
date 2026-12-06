@@ -126,15 +126,24 @@ The helper plans bounded research questions, calls the actual installed engine
 for evidence, optionally reads public source pages, extracts a claim ledger,
 checks exact quotations, and asks the configured reasoning provider for a typed
 contextual judgment: `supported`, `contradicted`, or `insufficient_evidence`.
-By default, `--judgment-mode batch` uses at most one `judge_batch` request per
-round with eligible claims. Each claim still receives its own claim-ID-bound
+The default `--judgment-mode individual` assesses eligible claims separately.
+Experimental `--judgment-mode batch` is an explicit opt-in and uses at most one
+`judge_batch` request per round with eligible claims. Each claim still receives its own claim-ID-bound
 verdict and reason. Missing judgments remain unresolved; malformed, unknown or
-duplicate claim IDs cannot silently certify claims. Use
-`--judgment-mode individual` only when the caller needs the earlier per-claim
-judgment path, such as an explicit comparison control.
+duplicate claim IDs cannot silently certify claims. Retain the individual
+default unless an experimental batch comparison is explicitly requested; the
+first frozen batch candidate failed its recall-preservation gate.
 It searches again for unresolved questions until coverage or a code-owned limit
 stops the investigation. Model judgments cannot authorize arbitrary commands,
 change limits, suppress attribution errors, or approve a release.
+
+The repair candidate preserves valid extractor-declared gaps for known
+questions. A gap blocks `coverage_complete` even if some current claims are
+supported; it does not grant extra searches or model calls. Later extraction
+receives compact prior supported claims and cited spans under the same context
+cap. Treat them as context to reconsider, not current approved findings. The
+latest ledger is revalidated; never carry a prior `supported` verdict forward
+automatically or restore a claim the latest extraction omitted.
 
 This helper is an ordinary-topic research path. Do not use it for discovery,
 comparison, hiring, or library operations that have their own required protocols.

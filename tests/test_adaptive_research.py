@@ -108,6 +108,11 @@ def individual_controller(*args, **kwargs):
     return ResearchController(*args, judgment_mode="individual", **kwargs)
 
 
+def batch_controller(*args, **kwargs):
+    """The experimental optimization is always explicitly selected."""
+    return ResearchController(*args, judgment_mode="batch", **kwargs)
+
+
 def test_gap_drives_targeted_second_search_and_current_claims_replace_first_round():
     first, second = packet(FIRST), packet(SECOND)
     search = Search(first, second)
@@ -115,7 +120,7 @@ def test_gap_drives_targeted_second_search_and_current_claims_replace_first_roun
     def extract(_payload, rows, round_number):
         row = next(row for row in rows if (SECOND if round_number == 2 else FIRST) in row["excerpt"])
         return {"claims": [claim(row, text="Accuracy was measured at 91 percent.")],
-                "follow_up_queries": [{"question_id": "Q1", "query": "independent synthetic accuracy measurement", "reason": "The first source did not measure accuracy."}]}
+                "follow_up_queries": [] if round_number == 2 else [{"question_id": "Q1", "query": "independent synthetic accuracy measurement", "reason": "The first source did not measure accuracy."}]}
 
     def judge(payload):
         return {"verdict": "supported" if SECOND in json.dumps(payload) else "insufficient_evidence",
@@ -532,8 +537,7 @@ def test_resolved_question_is_not_researched_again_while_other_question_has_a_ga
     model = Model(plan={"questions": [{"question": "Resolved?", "query": "resolved query"},
                                     {"question": "Unresolved?", "query": "unresolved query"}]},
         extract=lambda _p, rows, _n: {"claims": [claim(rows[0], question_id="Q1")],
-            "follow_up_queries": [{"question_id": "Q1", "query": "do not run", "reason": "already resolved"},
-                                  {"question_id": "Q2", "query": "target missing evidence", "reason": "no support"}]})
+            "follow_up_queries": [{"question_id": "Q2", "query": "target missing evidence", "reason": "no support"}]})
     search = Search()
     report = individual_controller(search, model, limits=limits()).run(TOPIC)
     assert [query for query, _ in search.calls] == ["resolved query", "unresolved query", "target missing evidence"]
@@ -571,7 +575,7 @@ class BatchModel(Model):
         return copy.deepcopy(answer)
 
 
-def test_default_batch_assesses_eight_claims_with_three_callbacks_and_matches_explicit_individual():
+def test_explicit_batch_assesses_eight_claims_with_three_callbacks_and_matches_individual():
     def extract(_payload, rows, _round):
         return {"claims": [claim(rows[0], text=f"Synthetic claim {i}") for i in range(8)]}
 
@@ -588,7 +592,7 @@ def test_default_batch_assesses_eight_claims_with_three_callbacks_and_matches_ex
     individual = Model(extract=extract, judge=lambda payload: {
         "verdict": verdict(payload["claim"]), "reason": "Scripted outcome for comparison."})
     bounds = limits(max_rounds=1, max_claims=8, max_model_calls=10, max_context_chars=10000)
-    batch_report = ResearchController(Search(), batched, limits=bounds).run(TOPIC)
+    batch_report = batch_controller(Search(), batched, limits=bounds).run(TOPIC)
     individual_report = individual_controller(Search(), individual, limits=bounds).run(TOPIC)
     assert [stage for stage, _, _ in batched.calls] == ["plan", "extract", "judge_batch"]
     assert batch_report["metrics"]["model_calls"] == 3
@@ -603,7 +607,7 @@ def test_default_batch_assesses_eight_claims_with_three_callbacks_and_matches_ex
 
 def test_valid_batch_resolves_all_questions_and_has_matching_attribution_audit():
     model = BatchModel()
-    report = ResearchController(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
     assert report["stop_reason"] == "coverage_complete"
     assert report["claims"][0]["verdict"] == "supported"
     assert evidence_audit.audit_claims(report["evidence_packet"], report["claim_ledger"])["structural_status"] == "valid"
@@ -613,7 +617,7 @@ def test_batch_followup_uses_one_assessment_per_round_and_retains_prior_decision
     def extract(_payload, rows, round_number):
         row = next(row for row in rows if (SECOND if round_number == 2 else FIRST) == row["excerpt"])
         return {"claims": [claim(row, text="Accuracy was measured.")],
-                "follow_up_queries": [{"question_id": "Q1", "query": "independent synthetic accuracy result",
+                "follow_up_queries": [] if round_number == 2 else [{"question_id": "Q1", "query": "independent synthetic accuracy result",
                                         "reason": "The first source lacks a measurement."}]}
 
     def batch(payload):
@@ -623,7 +627,7 @@ def test_batch_followup_uses_one_assessment_per_round_and_retains_prior_decision
                                "reason": "Scripted contextual outcome."} for entry in payload["claims"]]}
 
     model, search = BatchModel(extract=extract, batch=batch), Search(packet(FIRST), packet(SECOND))
-    report = ResearchController(search, model, limits=limits()).run(TOPIC)
+    report = batch_controller(search, model, limits=limits()).run(TOPIC)
     assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch", "extract", "judge_batch"]
     assert [query for query, _ in search.calls] == ["synthetic accuracy evidence", "independent synthetic accuracy result"]
     assert report["history"][0]["claims"][0]["verdict"] == "insufficient_evidence"
@@ -642,7 +646,7 @@ def test_batch_question_ids_remain_distinct_when_judgments_arrive_out_of_order()
                                           {"question": "Latency?", "query": "latency evidence"}]},
         extract=lambda _p, rows, _n: {"claims": [claim(rows[0], question_id="Q1", text="Accuracy claim."),
                                                 claim(rows[0], question_id="Q2", text="Latency claim.")]}, batch=batch)
-    report = ResearchController(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
     assert [entry["status"] for entry in report["questions"]] == ["unresolved", "resolved"]
     assert [entry["verdict"] for entry in report["claims"]] == ["insufficient_evidence", "supported"]
 
@@ -658,7 +662,7 @@ def test_batch_question_ids_remain_distinct_when_judgments_arrive_out_of_order()
 ])
 def test_invalid_or_failed_batch_cannot_resolve_coverage_or_trigger_individual_fallback(bad_batch):
     model = BatchModel(batch=bad_batch)
-    report = ResearchController(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
     assert report["questions"][0]["status"] == "unresolved"
     assert all(entry["verdict"] == "insufficient_evidence" for entry in report["claims"])
     assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch"]
@@ -678,7 +682,7 @@ def test_partial_or_ambiguous_batch_never_promotes_unassessed_claims(response_ki
 
     model = BatchModel(extract=lambda _p, rows, _n: {"claims": [
         claim(rows[0], text="First synthetic claim."), claim(rows[0], text="Second synthetic claim.")]}, batch=batch)
-    report = ResearchController(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
     assert report["questions"][0]["status"] == "unresolved"
     if response_kind == "missing":
         assert [entry["verdict"] for entry in report["claims"]] == ["supported", "insufficient_evidence"]
@@ -699,7 +703,7 @@ def test_batch_receives_only_attributable_claims_and_still_sees_uncited_correcti
         return {"judgments": [{"claim_id": payload["claims"][0]["claim_id"],
                                "verdict": "contradicted", "reason": "The uncited correction refutes the claim."}]}
 
-    report = ResearchController(Search(packet(FIRST, correction)), BatchModel(extract=extract, batch=batch),
+    report = batch_controller(Search(packet(FIRST, correction)), BatchModel(extract=extract, batch=batch),
                                 limits=limits(max_rounds=1)).run(TOPIC)
     assert [entry["verdict"] for entry in report["claims"]] == ["contradicted", "insufficient_evidence"]
     assert report["claims"][1]["structural_status"] == "invalid"
@@ -715,11 +719,11 @@ def test_batch_deadline_and_attempt_budget_fail_closed_without_individual_retry(
                               for entry in payload["claims"]]}
 
     late = BatchModel(batch=late_batch)
-    report = ResearchController(Search(), late, limits=limits(max_rounds=1), clock=lambda: now[0]).run(TOPIC)
+    report = batch_controller(Search(), late, limits=limits(max_rounds=1), clock=lambda: now[0]).run(TOPIC)
     assert report["stop_reason"] == "max_seconds"
     assert report["claims"][0]["verdict"] == "insufficient_evidence"
     limited = BatchModel()
-    report = ResearchController(Search(), limited, limits=limits(max_rounds=1, max_model_calls=2)).run(TOPIC)
+    report = batch_controller(Search(), limited, limits=limits(max_rounds=1, max_model_calls=2)).run(TOPIC)
     assert report["stop_reason"] == "max_model_calls"
     assert [stage for stage, _, _ in limited.calls] == ["plan", "extract"]
     assert report["claims"][0]["verdict"] == "insufficient_evidence"
@@ -744,7 +748,7 @@ def test_batch_context_protects_all_cited_spans_and_records_omitted_competing_ro
         return {"judgments": [{"claim_id": entry["claim_id"], "verdict": "supported", "reason": "Scripted support."}
                               for entry in payload["claims"]]}
 
-    report = ResearchController(Search(packet(*texts)), BatchModel(extract=extract, batch=batch),
+    report = batch_controller(Search(packet(*texts)), BatchModel(extract=extract, batch=batch),
         limits=limits(max_rounds=1, max_context_chars=2200)).run(TOPIC)
     assert observed
     assert len(json.dumps(observed[0], ensure_ascii=False, separators=(",", ":"))) <= 2200
@@ -759,7 +763,7 @@ def test_batch_overlarge_essential_claims_fail_closed_instead_of_using_individua
         return {"claims": [claim(rows[0], text="A" * 1200), claim(rows[0], text="B" * 1200)]}
 
     model = BatchModel(extract=extract)
-    report = ResearchController(Search(), model, limits=limits(max_rounds=1, max_context_chars=1800)).run(TOPIC)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1, max_context_chars=1800)).run(TOPIC)
     assert report["stop_reason"] == "max_context_chars"
     assert [stage for stage, _, _ in model.calls] == ["plan", "extract"]
     assert all(entry["verdict"] == "insufficient_evidence" for entry in report["claims"])
@@ -769,3 +773,193 @@ def test_batch_overlarge_essential_claims_fail_closed_instead_of_using_individua
 def test_invalid_judgment_modes_are_rejected_before_work(mode):
     with pytest.raises(ValueError, match="judgment_mode"):
         ResearchController(Search(), BatchModel(), judgment_mode=mode)
+
+
+def test_default_controller_keeps_individual_judgment_until_batch_is_selected():
+    model = Model()
+    report = ResearchController(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["judgment_mode"] == "individual"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge"]
+
+
+@pytest.mark.parametrize("mode", ["individual", "batch"])
+def test_supported_subset_with_declared_gap_continues_until_a_new_extract_clears_it(mode):
+    def extract(_payload, rows, round_number):
+        return {"claims": [claim(rows[0])], "follow_up_queries": [] if round_number == 2 else [
+            {"question_id": "Q1", "query": "missing synthetic operational detail",
+             "reason": "A requested operational detail is absent from these excerpts."}]}
+
+    model = BatchModel(extract=extract) if mode == "batch" else Model(extract=extract)
+    search = Search()
+    report = ResearchController(search, model, judgment_mode=mode, limits=limits()).run(TOPIC)
+    assert [query for query, _ in search.calls] == ["synthetic accuracy evidence", "missing synthetic operational detail"]
+    assert report["history"][0]["claims"][0]["verdict"] == "supported"
+    assert report["history"][0]["unresolved_question_ids"] == ["Q1"]
+    assert report["history"][1]["unresolved_question_ids"] == []
+    assert report["questions"][0]["extraction_gap_reasons"] == []
+    assert report["stop_reason"] == "coverage_complete"
+    judge = "judge_batch" if mode == "batch" else "judge"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", judge, "extract", judge]
+
+
+@pytest.mark.parametrize("gaps", [
+    None, "malformed", [None],
+    [{"question_id": "Q999", "query": "unknown gap", "reason": "Unknown question."}],
+    [{"question_id": [], "query": "invalid identifier", "reason": "Malformed question ID."}],
+    [{"question_id": "Q1", "query": [], "reason": "Malformed query."}],
+    [{"question_id": "Q1", "query": " ", "reason": "Empty query."}],
+    [{"question_id": "Q1", "query": "x" * 1001, "reason": "Oversized query."}],
+    [{"question_id": "Q1", "query": "missing reason"}],
+    [{"question_id": "Q1", "query": "empty reason", "reason": " "}],
+    [{"question_id": "Q1", "query": "invalid reason", "reason": []}],
+    [{"question_id": "Q1", "query": "long reason", "reason": "x" * 1001}],
+])
+def test_malformed_or_unknown_gap_suggestions_do_not_invent_unresolved_questions(gaps):
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])], "follow_up_queries": gaps})
+    search = Search()
+    report = batch_controller(search, model, limits=limits()).run(TOPIC)
+    assert len(search.calls) == 1
+    assert report["stop_reason"] == "coverage_complete"
+    assert report["questions"][0]["extraction_gap_reasons"] == []
+    assert report["metrics"]["model_calls"] == 3
+
+
+@pytest.mark.parametrize("reason_length", [501, 1000])
+def test_bridge_valid_long_gap_reason_still_blocks_completion(reason_length):
+    reason = "x" * reason_length
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])], "follow_up_queries": [
+        {"question_id": "Q1", "query": "missing synthetic detail", "reason": reason}]})
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["questions"][0]["extraction_gap_reasons"] == [reason]
+    assert report["stop_reason"] == "max_rounds"
+
+
+@pytest.mark.parametrize("overrides, expected", [
+    ({"max_rounds": 1}, "max_rounds"),
+    ({"max_searches": 1}, "max_searches"),
+    ({"max_model_calls": 3}, "max_model_calls"),
+])
+def test_declared_gap_cannot_bypass_round_search_or_model_limits(overrides, expected):
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])], "follow_up_queries": [
+        {"question_id": "Q1", "query": "more synthetic detail", "reason": "The requested detail remains absent."}]})
+    search = Search()
+    report = batch_controller(search, model, limits=limits(**overrides)).run(TOPIC)
+    assert report["stop_reason"] == expected
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["questions"][0]["extraction_gap_reasons"] == ["The requested detail remains absent."]
+    assert len(search.calls) == 1
+    assert report["metrics"]["model_calls"] == 3
+
+
+def test_repeated_gap_remains_unresolved_without_repeating_a_search():
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])], "follow_up_queries": [
+        {"question_id": "Q1", "query": " SYNTHETIC accuracy EVIDENCE ", "reason": "A requested detail is still absent."}]})
+    search = Search()
+    report = batch_controller(search, model, limits=limits(max_rounds=3, max_searches=2)).run(TOPIC)
+    keys = [" ".join(query.casefold().split()) for query, _ in search.calls]
+    assert len(keys) == len(set(keys)) == 2
+    assert report["stop_reason"] == "max_searches"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["metrics"]["model_calls"] == 5
+
+
+def test_later_extraction_preserves_supported_cited_tail_and_rejudges_new_correction():
+    tail = "The synthetic result was initially reported as reliable."
+    correction = "Correction: the earlier synthetic result was withdrawn."
+    original = "Unrelated background material. " * 85 + tail
+    updated = correction + " Newly retrieved background material." * 65
+    views = []
+
+    def extract(payload, rows, round_number):
+        views.append(copy.deepcopy(payload))
+        prior_source = next(row for row in rows if tail in row["excerpt"])
+        if round_number == 2:
+            previous = payload["previous_claims"]
+            assert len(previous) == 1
+            assert set(previous[0]) == {"claim_id", "question_id", "text", "citations"}
+            assert previous[0]["citations"][0]["quote"] == tail
+            assert prior_source["excerpt_truncated"] is True
+            assert any(correction in row["excerpt"] for row in rows)
+        return {"claims": [claim(prior_source, text="The synthetic result is reliable.", quote=tail)],
+                "follow_up_queries": [] if round_number == 2 else [
+                    {"question_id": "Q1", "query": "synthetic independent correction",
+                     "reason": "Independent context is required for the requested detail."}]}
+
+    def batch(payload):
+        corrected = any(correction in row["excerpt"] for row in payload["evidence"])
+        return {"judgments": [{"claim_id": entry["claim_id"], "verdict": "contradicted" if corrected else "supported",
+                               "reason": "The new correction must be considered."} for entry in payload["claims"]]}
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(Search(packet(original), packet(updated)), model,
+                              limits=limits(max_context_chars=4000)).run(TOPIC)
+    assert len(views) == 2
+    assert len(json.dumps(views[1], ensure_ascii=False, separators=(",", ":"))) <= 4000
+    assert report["history"][0]["claims"][0]["verdict"] == "supported"
+    assert report["claims"][0]["verdict"] == "contradicted"
+    assert report["claims"][0]["claim_id"] != report["history"][0]["claims"][0]["claim_id"]
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["metrics"]["model_calls"] == 5
+
+
+def test_prior_context_contains_only_structurally_valid_supported_claims():
+    def extract(payload, rows, round_number):
+        if round_number == 2:
+            assert [entry["text"] for entry in payload["previous_claims"]] == ["Supported earlier statement."]
+            return {"claims": []}
+        return {"claims": [claim(rows[0], text="Supported earlier statement."),
+                           claim(rows[0], text="Unresolved earlier statement."),
+                           claim(rows[0], text="Invalid earlier statement.", quote="Absent quote.")]}
+
+    def batch(payload):
+        return {"judgments": [{"claim_id": entry["claim_id"],
+                               "verdict": "supported" if entry["text"].startswith("Supported") else "insufficient_evidence",
+                               "reason": "Scripted prior context qualification."} for entry in payload["claims"]]}
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(Search(), model, limits=limits()).run(TOPIC)
+    assert report["claims"] == []
+    assert report["questions"][0]["status"] == "unresolved"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch", "extract"]
+
+
+def test_essential_prior_context_overflow_fails_closed_without_carrying_old_support():
+    first_quote, second_quote = "X" * 500, "Y" * 500
+    source = first_quote + " unrelated context " * 10 + second_quote
+
+    def extract(_payload, rows, _round):
+        return {"claims": [claim(rows[0], text="A" * 900, quote=first_quote),
+                           claim(rows[0], text="B" * 900, quote=second_quote)],
+                "follow_up_queries": [{"question_id": "Q1", "query": "missing synthetic detail",
+                                       "reason": "A requested detail remains absent."}]}
+
+    model = Model(extract=extract)
+    report = individual_controller(Search(packet(source), packet("New contextual observation.")), model,
+                                   limits=limits(max_context_chars=3600)).run(TOPIC)
+    assert len(report["history"][0]["claims"]) == 2
+    assert all(entry["verdict"] == "supported" for entry in report["history"][0]["claims"])
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge", "judge"]
+    assert report["stop_reason"] == "max_context_chars"
+    assert report["claims"] == []
+    assert report["questions"][0]["status"] == "unresolved"
+
+
+def test_followup_search_consuming_deadline_cannot_reuse_previous_supported_claims():
+    now, searches = [0.0], []
+
+    def search(query, *, timeout_s):
+        searches.append(query)
+        if len(searches) == 2:
+            now[0] += 61
+        return packet()
+
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])], "follow_up_queries": [
+        {"question_id": "Q1", "query": "missing synthetic operational detail", "reason": "The detail remains unresolved."}]})
+    report = batch_controller(search, model, limits=limits(), clock=lambda: now[0]).run(TOPIC)
+    assert len(searches) == 2
+    assert report["stop_reason"] == "max_seconds"
+    assert report["claims"] == []
+    assert report["history"][0]["claims"][0]["verdict"] == "supported"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch"]

@@ -183,6 +183,11 @@ def test_batch_stage_uses_independent_claim_ids_and_competing_context():
         ("C2", "supported"), ("C1", "insufficient_evidence")]
 
 
+def test_unadopted_batch_candidate_requires_explicit_cli_selection():
+    assert cli.build_parser().parse_args(["Synthetic question"]).judgment_mode == "individual"
+    assert cli.build_parser().parse_args(["Synthetic question", "--judgment-mode", "batch"]).judgment_mode == "batch"
+
+
 def test_demo_cli_runs_from_an_installed_path_containing_spaces(tmp_path):
     installed = tmp_path / "installed skill with spaces" / "scripts"
     shutil.copytree(SCRIPTS, installed, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

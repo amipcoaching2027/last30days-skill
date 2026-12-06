@@ -87,7 +87,7 @@ def _json(value: Any) -> str:
 class ResearchController:
     def __init__(self, search: Callable, model: Callable, reader: Callable | None = None,
                  *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic,
-                 judgment_mode: str = "batch"):
+                 judgment_mode: str = "individual"):
         if not callable(search) or not callable(model) or (reader is not None and not callable(reader)):
             raise TypeError("search, model and optional reader must be callable")
         if judgment_mode not in ("batch", "individual"):
@@ -109,20 +109,23 @@ class ResearchController:
         return True
 
     def _fit_payload(self, stage: str, payload: dict) -> dict | None:
-        """Bound the entire request, preserving the spans a judge must evaluate."""
+        """Bound requests without dropping current or prior supported citations."""
         payload = json.loads(_json(payload))
         limit = self.limits.max_context_chars
         if len(_json(payload)) <= limit:
             return payload
-        payload.pop("previous_claims", None)
         evidence = payload.get("evidence", [])
         quotes: dict[str, list[str]] = {}
         judging = stage in ("judge", "judge_batch")
-        if judging:
-            claims = [payload["claim"]] if stage == "judge" else payload["claims"]
-            for claim in claims:
-                for citation in claim["citations"]:
-                    quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
+        if stage == "judge":
+            claims = [payload["claim"]]
+        elif stage == "judge_batch":
+            claims = payload["claims"]
+        else:
+            claims = payload.get("previous_claims", [])
+        for claim in claims:
+            for citation in claim["citations"]:
+                quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
         while len(_json(payload)) > limit:
             candidates = sorted(evidence, key=lambda row: len(row["excerpt"]), reverse=True)
             shortened = False
@@ -146,15 +149,15 @@ class ResearchController:
                 break
             if shortened:
                 continue
-            if judging:
+            if judging or quotes:
                 # Competing evidence may be omitted only after shortening it;
-                # cited spans remain mandatory for an assessable judgment.
+                # current and prior supported citation spans stay mandatory.
                 removable = next((i for i in range(len(evidence))
                                   if evidence[i]["evidence_id"] not in quotes), None)
                 if removable is not None:
                     evidence.pop(removable)
                     continue
-            if evidence and not judging:
+            if evidence and not judging and not quotes:
                 evidence.pop(0)
                 continue
             # Essential question/claim fields never silently disappear to fit.
@@ -455,30 +458,46 @@ class ResearchController:
     def _coverage(self) -> list[str]:
         unresolved = []
         for question in self._questions:
+            gaps = [gap["reason"] for gap in self._extract_gaps if gap["question_id"] == question["question_id"]]
             claims = [claim for claim in self._current_claims if claim["question_id"] == question["question_id"]]
             supported = [claim["claim_id"] for claim in claims if claim["verdict"] == "supported" and claim["structural_status"] == "valid"]
             pending = [claim["claim_id"] for claim in claims if claim["claim_id"] not in supported]
-            question.update(status="resolved" if supported and not pending and question["question_id"] not in self._invalid_claim_questions else "unresolved",
+            question.update(status="resolved" if supported and not pending and not gaps and question["question_id"] not in self._invalid_claim_questions else "unresolved",
                             supported_claim_ids=supported, unresolved_claim_ids=pending,
-                            extraction_validation_failed=question["question_id"] in self._invalid_claim_questions)
+                            extraction_validation_failed=question["question_id"] in self._invalid_claim_questions,
+                            extraction_gap_reasons=gaps)
             if question["status"] == "unresolved":
                 unresolved.append(question["question_id"])
         return unresolved
 
-    def _followups(self, response: dict | None, unresolved: list[str], round_number: int) -> list[dict]:
-        by_id = {q["question_id"]: q for q in self._questions}
-        tasks, keys = [], set()
+    def _validated_followups(self, response: dict | None) -> list[dict]:
+        """Treat bounded, well-formed suggestions as gaps, never as authority."""
+        known = {question["question_id"] for question in self._questions}
         proposed = response.get("follow_up_queries", []) if isinstance(response, dict) else []
+        gaps = []
         if isinstance(proposed, list):
             for item in proposed[:self.limits.max_questions * 4]:
-                if not isinstance(item, dict) or item.get("question_id") not in unresolved:
+                if (not isinstance(item, dict) or not isinstance(item.get("question_id"), str)
+                        or item["question_id"] not in known
+                        or not isinstance(item.get("query"), str) or not item["query"].strip()
+                        or len(item["query"].strip()) > 1000
+                        or not isinstance(item.get("reason"), str) or not item["reason"].strip()
+                        or len(item["reason"].strip()) > 1000):
                     continue
-                query = _text(item.get("query"))
-                key = _query_key(query)
-                if query and key not in self._searched and key not in keys:
-                    tasks.append({"question_id": item["question_id"], "query": query,
-                                  "reason": _text(item.get("reason"), 500) or "Unresolved question needs additional evidence."})
-                    keys.add(key)
+                gaps.append({"question_id": item["question_id"], "query": item["query"].strip(),
+                             "reason": item["reason"].strip()})
+        return gaps
+
+    def _followups(self, unresolved: list[str], round_number: int) -> list[dict]:
+        by_id = {q["question_id"]: q for q in self._questions}
+        tasks, keys = [], set()
+        for item in self._extract_gaps:
+            if item["question_id"] not in unresolved:
+                continue
+            key = _query_key(item["query"])
+            if key not in self._searched and key not in keys:
+                tasks.append(dict(item))
+                keys.add(key)
         for qid in unresolved:
             if any(task["question_id"] == qid for task in tasks):
                 continue
@@ -504,6 +523,7 @@ class ResearchController:
         self._evidence, self._current_claims, history = [], [], []
         self._retrieval_usage = []
         self._invalid_claim_questions, self._extraction_context = set(), {}
+        self._extract_gaps = []
         self._seen_evidence, self._searched, self._read_urls = {}, set(), set()
         self._claim_sequence = 0
         plan_events: list[dict] = []
@@ -544,17 +564,25 @@ class ResearchController:
                     event.update(status="error", error_type=type(exc).__name__)
             response = None
             if self._evidence and self._remaining() > 0:
+                previous_claims = [{key: claim[key] for key in ("claim_id", "question_id", "text", "citations")}
+                                   for claim in self._current_claims
+                                   if claim["structural_status"] == "valid" and claim["verdict"] == "supported"]
                 response = self._model("extract", {"topic": self._topic,
                     "questions": [{key: q[key] for key in ("question_id", "question", "query")} for q in self._questions],
-                    "evidence": self._evidence_view(), "previous_claims": self._current_claims}, round_entry["model_events"])
+                    "evidence": self._evidence_view(), "previous_claims": previous_claims}, round_entry["model_events"])
                 self._current_claims = self._claims(response, round_entry["model_events"])
+            else:
+                # A new round that cannot extract cannot inherit old support
+                # after retrieval has changed the available source context.
+                self._current_claims = []
+            self._extract_gaps = self._validated_followups(response)
             unresolved = self._coverage()
             round_entry["claims"] = json.loads(_json(self._current_claims))
             round_entry["unresolved_question_ids"] = list(unresolved)
             if not unresolved:
                 stop_reason = "coverage_complete"
                 break
-            tasks = self._followups(response, unresolved, number)
+            tasks = self._followups(unresolved, number)
             round_entry["follow_up_queries"] = tasks
             if self._remaining() <= 0:
                 stop_reason = "max_seconds"

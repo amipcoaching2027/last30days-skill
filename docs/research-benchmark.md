@@ -4,6 +4,20 @@ The class fork includes `examples/benchmark_adaptive_research.py` for measuring
 real public retrieval against immutable upstream commit
 `f9dadcaf1797cf5ed38f2c1eb50841f37c2d46c7`. No model downloads are performed.
 
+**Current status: individual judgments remain the default.** The first frozen
+batch optimization candidate, local snapshot
+`42a343471e38ada278e0b608a3db49ea1931467c`, failed the expected-fact recall gate:
+**12/15** compared with **15/15** for its contemporary individual control.
+Supported-claim precision was 100% under that rubric, which did not compensate
+for missing expected facts. This candidate was not pushed to the public PR.
+Experimental batch mode remains an explicit opt-in pending one bounded repair;
+no repaired-candidate result is claimed here.
+
+Keep that failed recall result separate from the older **12-call budget pilot**:
+its cap stopped a schedule that could require 15 semantic callbacks. The later
+24-call cap fixed that budget constraint; it did not establish preserved recall.
+Preserve both sets of artifacts rather than replacing either failed attempt.
+
 The default command previews the execution manifest without loading provider
 configuration, running an engine, or making network calls. Inputs contain only
 neutral topics: `{"cases":[{"case_id":"T1","topic":"Investigate SQLite WAL mode for a concurrent application."}]}`.
@@ -77,7 +91,7 @@ For the original arm use `--arm original`, the frozen upstream commit above,
 and `--controller-commit "$ADAPTIVE_COMMIT"`. The original
 engine stays unchanged; the companion supplies shared formatting and callbacks.
 Use `--arm adaptive --judgment-mode individual` with the same adaptive snapshot
-for the per-claim control. The default `batch` mode issues at most one
+for the default per-claim control. Explicit experimental `batch` mode issues at most one
 `judge_batch` call per eligible round, returning separate claim-ID-bound typed
 verdicts. The bridge requires exactly one judgment for every requested claim;
 missing, duplicate, unknown or malformed judgments fail the response without
@@ -104,20 +118,37 @@ leave findings unassessed; preserve that outcome.
 
 The earlier three-case hosted adaptive experiment used **31 semantic callbacks
 plus 7 hosted web callbacks, 38 total**. That is a historical result from the
-individual-judgment implementation. It does not describe the new batch default
+individual-judgment implementation. It does not describe the experimental batch mode
 or establish an optimization result. Preserve its source artifacts and timing
 profile when reporting a later comparison, including earlier attempts that
 stopped at a smaller callback cap.
 
-The planned optimization comparison has three contemporary arms on each of
+The first frozen optimization comparison used three contemporary arms on each of
 three regression topics: original one-pass synthesis, adaptive individual
-judgments, and adaptive batch judgments. One fresh held-out topic adds original
-and adaptive batch arms, for eleven planned outputs. Freeze topics, rubric,
-snapshots, caps, source access and execution order before those runs; use a fresh
-isolated hosted agent for each arm. Keep all raw outputs, including failures.
+judgments, and adaptive batch judgments. One fresh held-out topic added original
+and adaptive batch arms, for eleven outputs. Keep its frozen topics, rubric,
+snapshots, caps, source access, execution order and all raw outputs, including
+the failed recall gate above. It is the first evaluation, not the repair result.
+
+The bounded repair phase plans **five new exploratory outputs**, including a
+fresh held-out case. The changes preserve explicit gaps for known questions so
+they block `coverage_complete`, and provide later extraction with compact prior
+supported claims and their cited spans. Latest claims still undergo fresh
+attribution and contextual assessment; no prior supported verdict is carried
+forward automatically. The stage JSON contracts and configured caps stay the
+same. Freeze the repair snapshot, prompts, rubric, cases, order and source policy
+before those outputs, and use a fresh isolated hosted agent per run.
+
+Development controls reused from the earlier comparison are noncontemporaneous.
+Label them as historical controls, and report dates, source availability and
+scheduling differences. They cannot isolate a repair effect from live-source or
+host-model variation. A fresh held-out case is required because earlier cases
+already informed the repair; do not tune on its answers. If the candidate fails
+again, retain the individual default.
+
 Report attempted and successful semantic, web and total hosted callback counts,
 per-stage and total latency, measured payload bytes, and unknown hosted token
-and cost values. No live result or accuracy improvement is implied by this plan.
+and cost values. No repair result or accuracy improvement is implied by this plan.
 
 For answer evaluation, freeze primary-source expected facts and scoring rules
 before viewing outputs. Score eligible factual assertions, expected-fact recall

@@ -184,14 +184,20 @@ class EngineSearch:
 _STAGE_INSTRUCTIONS = {
     "plan": (
         'Return {"questions":[{"question":"...","query":"..."}]}. '
-        "Choose concrete research questions and useful public-source searches."
+        "Cover every explicitly requested facet with concrete research questions and useful public-source searches. "
+        "Prefer one cohesive question and query when the facets concern the same technology or document set; "
+        "split only when distinct retrieval paths are needed. Do not split merely to restate the topic."
     ),
     "extract": (
         'Return {"claims":[{"question_id":"Q1","text":"...",'
         '"citations":[{"evidence_id":"E0001","quote":"exact source quote"}]}],'
         '"follow_up_queries":[{"question_id":"Q1","query":"...","reason":"..."}]}. '
-        "Return a complete current claim set, replacing previous claims. Use only supplied question and evidence IDs. "
+        "Return a complete current claim set, replacing previous claims. Cover the user-requested facets and questions. "
+        "Retain supported prior facts unless new evidence corrects them; combine related facts where necessary within the claim cap. "
+        "For requested runtime or configuration behavior, include concrete ways to inspect or verify it when supplied sources provide them. "
+        "Use only supplied question and evidence IDs. "
         "Copy quotes exactly from excerpts. Identify remaining gaps and contradicting evidence; do not infer missing facts. "
+        "Follow-ups should address gaps needed to answer the requested scope, rather than expand it with optional research. "
         "When cached_snapshot=true, the page snapshot's age is unverified; publication dates and date_state alone do not establish currentness. "
         "A source repeating a claim does not establish independent corroboration."
     ),
@@ -417,8 +423,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-rounds", type=_positive_int, default=3)
     parser.add_argument("--max-searches", type=_nonnegative_int, default=6)
     parser.add_argument("--max-model-calls", type=_nonnegative_int, default=24)
-    parser.add_argument("--judgment-mode", choices=("batch", "individual"), default="batch",
-                        help="Assess all current claims together (default) or one at a time")
+    parser.add_argument("--judgment-mode", choices=("batch", "individual"), default="individual",
+                        help="Assess claims one at a time (default) or use the experimental batch candidate")
     parser.add_argument("--max-documents", type=_nonnegative_int, default=8)
     parser.add_argument("--max-seconds", type=_positive_seconds, default=180.0)
     parser.add_argument("--search", help="Comma-separated public retrieval sources")
