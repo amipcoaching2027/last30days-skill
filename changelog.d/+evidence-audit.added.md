@@ -1,0 +1,1 @@
+Add an opt-in evidence JSON profile and offline claim-ledger audit with exact-quote checks, snapshot binding, source coverage, and explicit separation of attribution from semantic support. Preserve default JSON contracts and local-corpus export consent.

@@ -58,6 +58,7 @@ SCRIPT_DIR = Path(__file__).parent.resolve()
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from lib import company_resolve, competitors as competitors_mod, corpus, dates, discovery_handoff, env, fetch_memo, freshness, health, html_render, http, patents, permission_preflight, person, pipeline, proxy, reddit, reddit_arctic, reddit_discover, reddit_envelope, reddit_health, reddit_search, reddit_session, registers, render, report_checklist, schema, shortform_envelope, subproc, ui, web_search_keyless, x_envelope, yahoo_finance
+import evidence_audit
 from lib.private_files import replace_private_text
 
 atexit.register(subproc.cleanup_children)
@@ -491,6 +492,8 @@ def emit_output(
     register: str = "default",
 ) -> str:
     if emit == "json":
+        if json_profile == "evidence":
+            return json.dumps(evidence_audit.build_packet(report), indent=2, sort_keys=True)
         payload = (
             schema.to_dict(report)
             if json_profile == "raw"
@@ -535,7 +538,9 @@ def emit_comparison_output(
                 {
                     "entity": label,
                     "report": (
-                        schema.to_dict(report)
+                        evidence_audit.build_packet(report)
+                        if json_profile == "evidence"
+                        else schema.to_dict(report)
                         if json_profile == "raw"
                         else schema.to_agent_export(report)
                     ),
@@ -545,6 +550,9 @@ def emit_comparison_output(
         }
         if json_profile == "agent":
             payload["schema_version"] = schema.AGENT_EXPORT_SCHEMA_VERSION
+        elif json_profile == "evidence":
+            payload["schema_version"] = evidence_audit.PACKET_VERSION
+            payload["kind"] = "research-evidence-comparison"
         return json.dumps(payload, indent=2, sort_keys=True)
     if emit == "html":
         return html_render.render_html_comparison(
@@ -768,7 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--json-profile",
         default="agent",
-        choices=["agent", "raw"],
+        choices=["agent", "raw", "evidence"],
         help="JSON export profile for --emit=json (default: agent)",
     )
     parser.add_argument("--require-local-report", action="store_true", help=argparse.SUPPRESS)
@@ -4026,6 +4034,7 @@ def _has_invalid_cli_combination(args: argparse.Namespace, topic: str) -> bool:
             or args.emit == "html"
             or args.publish_html
             or args.deep_research
+            or args.json_profile == "evidence"
             or (args.nominate_only and (args.judgments is not None or args.finalize))
             or (args.judgments is not None and args.finalize)
             or (args.angles is not None and not args.finalize)
@@ -4689,6 +4698,8 @@ def _main(
 ) -> int:
     if command_started is None:
         command_started = time.monotonic()
+    if args.json_profile == "evidence" and (args.discover is not None or args.emit != "json"):
+        parser.error("--json-profile=evidence requires ordinary or comparison research with --emit=json")
     finalization_deadline = command_started + pipeline.FINALIZATION_WORK_CUTOFF_SECONDS
     if args.include_research_backend and not args.diagnose:
         parser.error("--include-research-backend requires --diagnose")
@@ -5398,9 +5409,9 @@ def _main(
             sys.stderr.write(
                 "hosted backend does not support freshness verification; skipping\n"
             )
-        if args.emit == "json" and args.json_profile == "agent":
+        if args.emit == "json" and args.json_profile != "raw":
             sys.stderr.write(
-                "[last30days] --json-profile=agent requires the local Report; "
+                f"[last30days] --json-profile={args.json_profile} requires the local Report; "
                 "the remote API backend only supports --json-profile=raw.\n"
             )
             return 2

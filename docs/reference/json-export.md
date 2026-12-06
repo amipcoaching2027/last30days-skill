@@ -25,6 +25,32 @@ The raw profile is intentionally unversioned and may change when pipeline intern
 
 Evidence from `--corpus` / `LAST30DAYS_CORPUS_DIRS` is excluded from the versioned agent profile by default. The exclusion removes corpus results, corpus-only clusters, corpus source outcomes, freshness verdicts, and titles derived from a corpus representative. Set `LAST30DAYS_CORPUS_IN_EXPORT=1` only for a run whose JSON is intentionally allowed to contain local file contents. This opt-in does not change the schema shape or version; it permits `source: "corpus"` entries in the existing result fields. The unversioned `raw` profile is a complete local debug dump and may contain corpus paths and text.
 
+## Evidence export (class fork)
+
+For an auditable research packet, ask:
+
+```text
+/last30days AI coding agents — include an evidence packet and audited claim ledger
+```
+
+The scripting/development equivalent adds `--emit=json --json-profile=evidence`.
+It emits a separate `research-evidence` contract at version `1.0`: `packet_id`,
+`query`, `generated_at`, `window`, `source_status`, `results`, `freshness_verdicts`,
+`evidence`, `coverage`, `usage`, and `semantic_verification`. Each evidence row
+contains its candidate ID, retrieved primary-item URL/title/date, an excerpt,
+excerpt hash, text basis and truncation flag. Missing primary evidence is counted;
+generated summaries are never used as source excerpts. Corpus exclusion uses the
+same explicit opt-in as the agent profile above. The default agent `1.4` and raw
+profiles are unchanged.
+
+`evidence_audit.py` checks a supplied claim ledger offline against this exact snapshot.
+It detects missing references, invented quotes and mismatched snapshot IDs. It
+does not judge whether a quotation entails a claim. See the
+[workflow and claim schema](../../skills/last30days/references/agent-mode.md).
+Comparison output contains a `research-evidence-comparison` wrapper with one
+packet per entity. The profile is unavailable for discovery or the hosted research
+API, because those paths do not supply the ordinary local `Report`.
+
 ## Discovery export
 
 Discovery mode has a separate versioned contract so its topic results do not change the normal research export:
