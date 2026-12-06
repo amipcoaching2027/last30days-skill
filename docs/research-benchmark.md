@@ -64,12 +64,17 @@ remain available for an independent grader. A direct invocation looks like:
 .venv/bin/python examples/benchmark_chatgpt_bridge.py \
   --topics-json /absolute/path/public-topics.json --case-id T1 \
   --arm adaptive --commit 673619231334babc045bbfe11507ccb00091a9cd \
-  --output-dir /absolute/path/fresh-adaptive-case --host-web-search
+  --output-dir /absolute/path/fresh-adaptive-case --host-web-search \
+  --max-model-calls 24
 ```
 
 For the original arm use `--arm original`, the frozen upstream commit above,
 and `--controller-commit` pointing to the same current helper commit. The original
 engine stays unchanged; the companion supplies shared formatting and callbacks.
+The default 24-call cap matches the production helper. Two rounds with six
+claims can require 15 semantic calls (one plan, two extractions and 12 judgments).
+An explicitly smaller cap remains enforced and can leave findings unassessed;
+preserve that outcome instead of silently spending beyond the requested bound.
 
 For answer evaluation, freeze primary-source expected facts and scoring rules
 before viewing outputs. Score eligible factual assertions, expected-fact recall

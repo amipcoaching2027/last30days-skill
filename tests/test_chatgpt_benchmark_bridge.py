@@ -75,6 +75,54 @@ def test_semantic_and_hosted_search_attempts_have_separate_counters(tmp_path):
     assert measurements["hosted_model_callbacks_attempted"] == 0
 
 
+def _callback_fixture(tmp_path, **kwargs):
+    now = [0.0]
+    def deliver(_seconds):
+        request = next(path for path in tmp_path.glob("*.request.json")
+                       if not Path(json.loads(path.read_text())["response_file"]).exists())
+        row = json.loads(request.read_text())
+        assert row["max_model_calls"] == kwargs.get("max_model_calls", 24)
+        bridge.ACQUISITION._write_json(Path(row["response_file"]),
+                                      {"verdict": "insufficient_evidence", "reason": "No evidence supplied"})
+        now[0] += 0.01
+    return bridge.FileModelBridge(tmp_path, {"judge": "Judge"}, deadline=20,
+                                  clock=lambda: now[0], sleeper=deliver, **kwargs)
+
+
+def test_default_budget_allows_fifteen_semantic_callbacks(tmp_path):
+    model = _callback_fixture(tmp_path)
+    for _ in range(1 + 2 + 2 * 6):
+        model("judge", {}, timeout_s=1)
+    assert model.measurements()["hosted_model_callback_limit"] == 24
+    assert model.measurements()["hosted_model_callbacks_succeeded"] == 15
+
+
+def test_explicit_twelve_budget_stops_before_extra_request(tmp_path):
+    model = _callback_fixture(tmp_path, max_model_calls=12)
+    for _ in range(12):
+        model("judge", {}, timeout_s=1)
+    with pytest.raises(RuntimeError, match="budget exhausted"):
+        model("judge", {}, timeout_s=1)
+    assert model.measurements()["hosted_model_callbacks_attempted"] == 12
+    assert len(list(tmp_path.glob("*.request.json"))) == 12
+
+
+def _cli_args():
+    return ["--topics-json", "public.json", "--case-id", "T1", "--arm", "adaptive",
+            "--commit", bridge.CONTROLLER_COMMIT, "--output-dir", "fresh"]
+
+
+def test_cli_model_call_budget_default_and_override():
+    assert bridge.build_parser().parse_args(_cli_args()).max_model_calls == 24
+    assert bridge.build_parser().parse_args(_cli_args() + ["--max-model-calls", "12"]).max_model_calls == 12
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "25", "1.5"])
+def test_cli_rejects_out_of_range_model_call_budget(limit):
+    with pytest.raises(SystemExit):
+        bridge.build_parser().parse_args(_cli_args() + ["--max-model-calls", limit])
+
+
 @pytest.mark.parametrize("stage,response", [
     ("plan", {"questions": [{"question": "A", "query": "Q"}]*3}),
     ("extract", {"claims": [], "follow_up_queries": [], "verified": True}),
