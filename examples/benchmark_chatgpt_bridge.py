@@ -21,7 +21,7 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLLER_COMMIT = "673619231334babc045bbfe11507ccb00091a9cd"
+CONTROLLER_COMMIT = "42a343471e38ada278e0b608a3db49ea1931467c"
 _SPEC = importlib.util.spec_from_file_location("_acquisition_benchmark", Path(__file__).with_name("benchmark_adaptive_research.py"))
 ACQUISITION = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ACQUISITION)
@@ -40,7 +40,7 @@ def _nonempty(value: Any, maximum: int) -> bool:
     return isinstance(value, str) and bool(value.strip()) and len(value) <= maximum
 
 
-def validate_response(stage: str, response: Any) -> dict:
+def validate_response(stage: str, response: Any, payload: dict | None = None) -> dict:
     if not isinstance(response, dict):
         raise ValueError("Hosted response must be an object")
     if stage == "plan":
@@ -54,6 +54,27 @@ def validate_response(stage: str, response: Any) -> dict:
         if (set(response) != {"verdict", "reason"} or response["verdict"] not in
                 {"supported", "contradicted", "insufficient_evidence"} or not _nonempty(response["reason"], 2000)):
             raise ValueError("Invalid hosted judgment")
+    elif stage == "judge_batch":
+        if (set(response) != {"judgments"} or not isinstance(response["judgments"], list)
+                or not 1 <= len(response["judgments"]) <= 6):
+            raise ValueError("Invalid hosted batch judgment count")
+        expected = payload.get("claims") if isinstance(payload, dict) else None
+        if not isinstance(expected, list) or not 1 <= len(expected) <= 6:
+            raise ValueError("Invalid hosted batch claims")
+        expected_ids = [row.get("claim_id") for row in expected if isinstance(row, dict)]
+        if (len(expected_ids) != len(expected) or any(not _nonempty(value, 30) for value in expected_ids)
+                or len(set(expected_ids)) != len(expected_ids)):
+            raise ValueError("Invalid hosted batch claim IDs")
+        ids = []
+        for row in response["judgments"]:
+            if (not isinstance(row, dict) or set(row) != {"claim_id", "verdict", "reason"}
+                    or not _nonempty(row["claim_id"], 30)
+                    or row["verdict"] not in {"supported", "contradicted", "insufficient_evidence"}
+                    or not _nonempty(row["reason"], 2000)):
+                raise ValueError("Invalid hosted batch judgment")
+            ids.append(row["claim_id"])
+        if len(ids) != len(set(ids)) or set(ids) != set(expected_ids):
+            raise ValueError("Hosted batch judgments must match every requested claim exactly once")
     elif stage == "extract":
         if set(response) != {"claims", "follow_up_queries"}:
             raise ValueError("Invalid hosted extraction fields")
@@ -148,7 +169,7 @@ class FileModelBridge:
                         raise ValueError("Hosted response must stay inside its inbox")
                     if response_path.stat().st_size > MAX_RESPONSE_BYTES:
                         raise ValueError("Hosted response exceeds byte limit")
-                    response = validate_response(stage, json.loads(response_path.read_text(encoding="utf-8")))
+                    response = validate_response(stage, json.loads(response_path.read_text(encoding="utf-8")), payload)
                     if self.clock() >= min(cutoff, self.deadline):
                         raise TimeoutError("Hosted response arrived after deadline")
                     event.update(status="ok", response_sha256=ACQUISITION._digest(response),
@@ -165,6 +186,8 @@ class FileModelBridge:
 
     def measurements(self) -> dict:
         return {"hosted_model_callback_limit": self.max_model_calls,
+                "hosted_callbacks_attempted": len(self.events),
+                "hosted_callbacks_succeeded": sum(e["status"] == "ok" for e in self.events),
                 "hosted_model_callbacks_attempted": sum(e["stage"] != "web_search" for e in self.events),
                 "hosted_model_callbacks_succeeded": sum(e["stage"] != "web_search" and e["status"] == "ok" for e in self.events),
                 "hosted_web_callbacks_attempted": sum(e["stage"] == "web_search" for e in self.events),
@@ -273,12 +296,15 @@ class SearchRecorder:
 
 
 class PageRecorder:
-    def __init__(self, reader, destination, deadline):
+    def __init__(self, reader, destination, deadline, *, max_reads=6):
+        if isinstance(max_reads, bool) or not isinstance(max_reads, int) or not 0 <= max_reads <= 6:
+            raise ValueError("Page-read limit must be an integer from 0 to 6")
         self.reader, self.destination, self.deadline, self.events = reader, destination, deadline, []
+        self.max_reads = max_reads
 
     def __call__(self, evidence, *, timeout_s):
         allowed = min(15.0, timeout_s, self.deadline - time.monotonic())
-        if allowed <= 0 or len(self.events) >= 6:
+        if allowed <= 0 or len(self.events) >= self.max_reads:
             raise TimeoutError("Page-reading budget exhausted")
         started = time.monotonic()
         event = {"url": evidence["url"], "status": "error"}
@@ -312,7 +338,7 @@ def run_baseline(topic, search, model, reader, audit, controller_class, limits, 
     seen = {(row["url"], row["excerpt_sha256"]) for row in rows}
     read_urls = set()
     for source in list(rows):
-        if len(reader.events) >= 6 or len(rows) >= 40 or time.monotonic() >= deadline:
+        if len(reader.events) >= limits.max_documents or len(rows) >= 40 or time.monotonic() >= deadline:
             break
         if source["url"] in read_urls:
             continue
@@ -398,6 +424,16 @@ def _model_call_limit(value):
     return limit
 
 
+def _page_read_limit(value):
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("Page-read limit must be an integer from 0 to 6") from None
+    if not 0 <= limit <= 6:
+        raise argparse.ArgumentTypeError("Page-read limit must be an integer from 0 to 6")
+    return limit
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--topics-json", required=True, type=Path)
@@ -412,6 +448,8 @@ def build_parser():
     parser.add_argument("--max-seconds", default=600.0, type=ACQUISITION._positive_seconds)
     parser.add_argument("--response-timeout", default=120.0, type=ACQUISITION._positive_seconds)
     parser.add_argument("--max-model-calls", default=24, type=_model_call_limit)
+    parser.add_argument("--judgment-mode", choices=("batch", "individual"), default="batch")
+    parser.add_argument("--max-page-reads", default=6, type=_page_read_limit)
     parser.add_argument("--host-web-search", action="store_true")
     return parser
 
@@ -437,10 +475,13 @@ def run(args):
     companion = engine_scripts if companion_commit == args.commit else ACQUISITION.extract_snapshot(
         ROOT, companion_commit, destination / "controller-snapshot")
     runtime, audit, schema, public_url = ACQUISITION._load_runtime(companion)
+    if args.arm == "adaptive" and args.judgment_mode == "batch" and "judge_batch" not in runtime._STAGE_INSTRUCTIONS:
+        raise ValueError("Selected controller snapshot does not support batch judgments")
     from lib.research_controller import ResearchController, ResearchLimits, render_markdown
     deadline = time.monotonic() + args.max_seconds
     limits = ResearchLimits(max_questions=2, max_rounds=2, max_searches=4, max_claims=6,
-        max_model_calls=args.max_model_calls, max_documents=6, max_evidence=40, max_context_chars=24000, max_seconds=args.max_seconds)
+        max_model_calls=args.max_model_calls, max_documents=args.max_page_reads, max_evidence=40,
+        max_context_chars=24000, max_seconds=args.max_seconds)
     bridge = FileModelBridge(destination / "inbox", runtime._STAGE_INSTRUCTIONS,
                              deadline=deadline, response_timeout=args.response_timeout,
                              max_model_calls=args.max_model_calls)
@@ -448,11 +489,13 @@ def run(args):
     search = SearchRecorder(runtime, audit, schema, public_url, scripts=engine_scripts, manifest=manifest,
         case_id=args.case_id, destination=destination / "retrieval", deadline=deadline,
         model_bridge=bridge, host_web=args.host_web_search)
-    reader = PageRecorder(runtime.KeylessPageReader(companion), destination / "pages", deadline)
+    page_reader = runtime.KeylessPageReader(companion) if args.max_page_reads else None
+    reader = PageRecorder(page_reader, destination / "pages", deadline, max_reads=args.max_page_reads)
     protocol = {"kind": "hosted-chatgpt-research-benchmark", "case_id": args.case_id, "arm": args.arm,
         "engine_commit": args.commit, "controller_commit": companion_commit, "topic": case["topic"],
         "sources": manifest["sources"], "as_of": args.as_of, "days": args.days,
-        "host_web_search": args.host_web_search, "page_reads": 6, "page_timeout_s": 15,
+        "host_web_search": args.host_web_search, "page_reads": args.max_page_reads, "page_timeout_s": 15,
+        "judgment_mode": args.judgment_mode if args.arm == "adaptive" else "unassessed",
         "search_timeout_s": 60, "arm_timeout_s": args.max_seconds, "response_timeout_s": args.response_timeout,
         "hosted_web_timeout_s": min(120, args.response_timeout),
         "limits": vars(limits), "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -467,9 +510,12 @@ def run(args):
     if args.arm == "original":
         report = run_baseline(case["topic"], search, bridge, reader, audit, ResearchController, limits, deadline)
     else:
-        report = ResearchController(search, bridge, reader, limits=limits).run(case["topic"])
+        report = ResearchController(search, bridge, reader, limits=limits,
+                                    judgment_mode=args.judgment_mode).run(case["topic"])
     report["benchmark_protocol"] = protocol
     report.setdefault("metrics", {}).update(bridge.measurements())
+    report["metrics"]["judgment_mode"] = protocol["judgment_mode"]
+    report["metrics"]["page_read_limit"] = args.max_page_reads
     report["hosted_callback_events"] = bridge.events
     report["retrieval_events"] = search.events
     report["page_events"] = reader.events

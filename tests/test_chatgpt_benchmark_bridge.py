@@ -117,6 +117,103 @@ def test_cli_model_call_budget_default_and_override():
     assert bridge.build_parser().parse_args(_cli_args() + ["--max-model-calls", "12"]).max_model_calls == 12
 
 
+def test_cli_judgment_mode_and_page_read_limits():
+    defaults = bridge.build_parser().parse_args(_cli_args())
+    assert (defaults.judgment_mode, defaults.max_page_reads) == ("batch", 6)
+    custom = bridge.build_parser().parse_args(_cli_args() + ["--judgment-mode", "individual", "--max-page-reads", "0"])
+    assert (custom.judgment_mode, custom.max_page_reads) == ("individual", 0)
+
+
+@pytest.mark.parametrize("limit", ["-1", "7", "1.5"])
+def test_cli_rejects_invalid_page_read_limits(limit):
+    with pytest.raises(SystemExit):
+        bridge.build_parser().parse_args(_cli_args() + ["--max-page-reads", limit])
+
+
+def test_zero_page_budget_never_calls_reader(tmp_path):
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Zero page budget called the reader")
+    recorder = bridge.PageRecorder(forbidden, tmp_path, time.monotonic()+10, max_reads=0)
+    with pytest.raises(TimeoutError):
+        recorder({"url": "https://example.org"}, timeout_s=1)
+    assert recorder.events == []
+
+
+def test_batch_judgments_validate_complete_ids_and_typed_verdicts():
+    payload = {"claims": [{"claim_id": "C0001"}, {"claim_id": "C0002"}]}
+    response = {"judgments": [
+        {"claim_id": "C0002", "verdict": "contradicted", "reason": "Conflicting source text"},
+        {"claim_id": "C0001", "verdict": "supported", "reason": "Source supports claim"},
+    ]}
+    assert bridge.validate_response("judge_batch", response, payload) is response
+
+
+@pytest.mark.parametrize("judgments", [
+    [],
+    [{"claim_id": "C0001", "verdict": "supported", "reason": "Missing second claim"}],
+    [{"claim_id": "C0001", "verdict": "supported", "reason": "Duplicate"}]*2,
+    [{"claim_id": "unknown", "verdict": "supported", "reason": "Unknown"}],
+    [{"claim_id": "C0001", "verdict": "verified", "reason": "Invalid verdict"}],
+    [{"claim_id": "C0001", "verdict": "supported", "reason": "", "confidence": 1}],
+])
+def test_batch_judgments_fail_closed_on_missing_duplicate_unknown_or_malformed_rows(judgments):
+    with pytest.raises(ValueError):
+        bridge.validate_response("judge_batch", {"judgments": judgments},
+                                 {"claims": [{"claim_id": "C0001"}, {"claim_id": "C0002"}]})
+
+
+def test_file_callback_batch_schema_uses_request_claim_ids(tmp_path):
+    def deliver(_seconds):
+        bridge.ACQUISITION._write_json(tmp_path / "0001.judge_batch.response.json",
+            {"judgments": [{"claim_id": "C0002", "verdict": "supported", "reason": "Wrong claim"}]})
+    model = bridge.FileModelBridge(tmp_path, {"judge_batch": "Return one verdict per claim"},
+                                   deadline=time.monotonic()+5, sleeper=deliver)
+    with pytest.raises(ValueError, match="every requested claim"):
+        model("judge_batch", {"claims": [{"claim_id": "C0001"}]}, timeout_s=1)
+    assert model.events[0]["status"] == "error"
+
+
+@pytest.mark.parametrize("mode", ["batch", "individual"])
+def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monkeypatch, mode):
+    from types import SimpleNamespace
+    import lib.research_controller as core
+    observed = {}
+    class Controller:
+        def __init__(self, *_args, **kwargs):
+            observed.update(kwargs)
+        def run(self, topic):
+            return {"topic": topic, "stop_reason": "fixture_complete", "metrics": {},
+                    "evidence_packet": packet(), "claims": []}
+    class Model:
+        events = []
+        def __init__(self, *_args, **kwargs):
+            observed["bridge_model_limit"] = kwargs["max_model_calls"]
+        def measurements(self):
+            return {}
+    class Search:
+        events = []
+        def __init__(self, *_args, **_kwargs):
+            pass
+    def forbidden_reader(*_args, **_kwargs):
+        pytest.fail("Zero page budget initialized live reader")
+    runtime = SimpleNamespace(_STAGE_INSTRUCTIONS={"judge_batch": "Batch judgments"}, KeylessPageReader=forbidden_reader)
+    monkeypatch.setattr(bridge.ACQUISITION, "load_cases", lambda _p: [{"case_id": "T1", "topic": "Public topic"}])
+    monkeypatch.setattr(bridge.ACQUISITION, "extract_snapshot", lambda *_a: tmp_path / "snapshot")
+    monkeypatch.setattr(bridge.ACQUISITION, "_load_runtime", lambda _p: (runtime, evidence_audit, None, _public_url))
+    monkeypatch.setattr(bridge, "FileModelBridge", Model)
+    monkeypatch.setattr(bridge, "SearchRecorder", Search)
+    monkeypatch.setattr(core, "ResearchController", Controller)
+    monkeypatch.setattr(core, "render_markdown", lambda _r: "Fixture")
+    args = bridge.build_parser().parse_args(_cli_args() + ["--output-dir", str(tmp_path / "result"),
+        "--judgment-mode", mode, "--max-page-reads", "0", "--max-model-calls", "12"])
+    report = bridge.run(args)
+    assert observed["judgment_mode"] == mode
+    assert observed["limits"].max_documents == 0
+    assert observed["limits"].max_model_calls == observed["bridge_model_limit"] == 12
+    assert report["benchmark_protocol"]["judgment_mode"] == report["metrics"]["judgment_mode"] == mode
+    assert report["benchmark_protocol"]["page_reads"] == report["metrics"]["page_read_limit"] == 0
+
+
 @pytest.mark.parametrize("limit", ["0", "-1", "25", "1.5"])
 def test_cli_rejects_out_of_range_model_call_budget(limit):
     with pytest.raises(SystemExit):
