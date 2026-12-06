@@ -207,6 +207,15 @@ compound-claim rejection problem and the separated measurements.
 See the [reproducible research comparison](research-benchmark.md) for the
 immutable upstream acquisition runner and the live model-comparison prerequisites.
 
+The subsequent atomic-fact experiment recovered 13/15, while a compact-citation
+and direct-planning follow-up reached 14/15 versus the contemporary original's
+9/15. Both recovered 5/5 on its fresh case. The follow-up's 12 semantic callbacks
+and 268.3s mean regression time missed the retained-speed gate. Its remaining
+PostgreSQL default omission shows that independent fact judgments do not ensure
+complete requested-facet coverage. Individual/model remain defaults; see the
+[latest complete results](research-compact-results.md). The interrupted attempt
+and all earlier failures remain preserved.
+
 ## Distribution
 
 The skill includes the helper and controller. To keep the upload archive within

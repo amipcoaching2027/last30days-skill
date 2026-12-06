@@ -16,6 +16,16 @@ batch mode remains an explicit opt-in. See the
 [full repair results](research-optimization-repair-results.md); neither failed
 candidate is described as accuracy-preserving.
 
+The atomic-fact experiment subsequently recovered **13/15** and hit a context
+limit on its fresh case. A compact-citation/direct-planning follow-up recovered
+**14/15** versus **9/15** for a freshly run original reference, with **5/5** for
+both on the new held-out topic. It used **12 semantic callbacks** and **268.3s**
+mean regression time, missing the predeclared 11-call/171.8s target. The remaining
+accuracy miss omitted PostgreSQL's default method despite available evidence.
+See [the latest complete results](research-compact-results.md) and
+[the atomic results](research-atomic-results.md). An interrupted execution and
+one separately frozen infrastructure recovery are preserved; they are not pooled.
+
 Keep that failed recall result separate from the older **12-call budget pilot**:
 its cap stopped a schedule that could require 15 semantic callbacks. The later
 24-call cap fixed that budget constraint; it did not establish preserved recall.
