@@ -1,0 +1,121 @@
+# Adaptive research milestone
+
+The opt-in experimental adaptive helper adds a question-driven investigation around the
+existing Last30days discovery engine. It preserves evidence and uncertainty,
+revisits unresolved questions, and returns a cited report with the final ledger.
+
+```text
+/last30days AI coding agents — adaptive investigation with targeted follow-ups
+```
+
+For development and scripting, use `skills/last30days/scripts/research_agent.py`.
+Run `--help` for the current flags and `--demo` for synthetic offline execution.
+No additional runtime packages or LLM model downloads are required.
+
+## Workflow and decisions
+
+```mermaid
+flowchart LR
+    A[Topic] --> B[Plan questions]
+    B --> C[Last30days discovery]
+    C --> D[Read public sources]
+    D --> E[Extract claim ledger]
+    E --> F[Check exact citations]
+    F --> G[Judge contextual support]
+    G --> H{Unresolved questions?}
+    H -->|Yes, budget remains| I[Targeted follow-up]
+    I --> C
+    H -->|No, or limit reached| J[Cited report and remaining gaps]
+```
+
+Code owns budgets, input validation, permitted operations, exact quotation
+checks, and stop decisions. The model supplies proposed questions, claims,
+queries, and narrowly scoped semantic judgments. Its possible support verdicts
+are `supported`, `contradicted`, and `insufficient_evidence`. Invalid or failed
+judgments cannot certify a claim. No workflow judgment grants permissions or
+changes test and release approval controls.
+
+The underlying engine is invoked as an argument-vector subprocess, with
+cookie access and research persistence disabled. Local corpus/private evidence
+is excluded from this milestone's semantic prompts. Public-page acquisition
+reuses the existing bounded keyless reader; its failures remain visible.
+
+Each investigation has a finite question set and finite limits. Coverage means
+resolution of those questions under the implemented policy, not that all
+possible questions or sources were considered. Reports retain their stop reason,
+source availability, truncated evidence, and remaining uncertainty.
+
+## Evidence and semantic support
+
+Evidence keeps exact text, content hashes, URLs, date states, and originating
+packet identifiers. The final aggregate snapshot binds the final claim ledger
+to the exact excerpts used. Repeated URLs/content are deduplicated. A domain
+count is not evidence that publishers are independent, and this milestone does
+not automatically trace syndicated stories to their original publisher.
+
+The existing offline citation audit remains deterministic and still reports
+`semantic_support: "not_run"`: it validates attribution only. The adaptive
+controller's separate contextual judgments identify what its model assessed.
+An exact quotation can be irrelevant or contradicted by its context. A model
+assessment can also be wrong; neither fingerprints nor judgments establish
+source authenticity or general factual truth.
+
+Page text is bounded for runtime/context control. Truncation is visible, and a
+retrieved excerpt must not be represented as an entire document. Retrieval time
+does not become a publication date. Evidence and model output remain untrusted
+data; the controller does not execute source-provided commands or arbitrary
+model-selected tools.
+
+## Provider and runtime choices
+
+This is an original stdlib implementation using the repo's existing provider
+clients and process lifecycle helpers. Hosted Gemini, OpenAI, xAI, and OpenRouter
+configuration is reused. Existing compatible local endpoint overrides can be
+used without downloading a model. No TypeSafe API dependency is added.
+
+Design references:
+
+- [GPT Researcher's deep-research controller](https://github.com/assafelovic/gpt-researcher/blob/main/gpt_researcher/skills/deep_research.py):
+  recursive exploration with learning-driven follow-up questions.
+- [TypeSafe's citation-check cookbook](https://docs.typesafe.ai/cookbooks/citation_check):
+  deterministic quote membership before a separate typed contextual judgment.
+
+These references inform the decomposition; no third-party runtime or copied
+implementation is required. Crawl4AI, durable checkpoints, broader perspective
+generation, and source-lineage inference remain future extensions with their
+own evaluation requirements.
+
+## Measurement and adoption gate
+
+Before using contextual judgments as a reliable filter for a research domain,
+evaluate on representative, human-labeled held-out cases. Keep these cases and
+answer keys separate from prompts and retrieval. Do not select thresholds or
+rewrite cases after seeing held-out results.
+
+| Dimension | Required measurement |
+|---|---|
+| Accuracy | Claim support confusion matrix; false support rate; contradiction detection; citation validity; question coverage. |
+| Latency | Per-stage and end-to-end p50/p95 on a fixed task set, including follow-up searches. |
+| Cost | Actual billed or documented estimated model/source usage; identify missing pricing or usage explicitly. |
+| Data exposure | Which destinations receive query, source URLs, excerpts, and judgments; clearly scope byte counters. |
+
+The offline demonstration uses scripted model responses and synthetic evidence
+to validate orchestration and fail-safe behavior. Its success cannot establish
+live semantic accuracy or broad factual research improvement. Live cost is
+unknown unless sufficient billing/usage information exists; zero API charges
+for the offline demonstration must not be generalized to live research.
+
+Under a fixed retrieval budget, compare the original one-pass evidence result
+against adaptive output on the same labeled task set. Adopt semantic filtering
+only when its measured false support rate, latency, cost, and data exposure meet
+the intended use. Evaluation and test results do not authorize deployment or a
+release automatically.
+
+## Distribution
+
+The skill includes the helper and controller. To keep the upload archive within
+the 200-file limit, the development-only archive builder and X parity comparison
+script are excluded from the uploaded `.skill` file; both remain in the Git repo.
+Runtime source adapters and routed instructions remain packaged. The MCP engine
+sync includes the helper's modules, but the MCP `research` tool's public interface
+does not expose adaptive execution in this milestone.

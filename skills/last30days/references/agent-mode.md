@@ -105,3 +105,65 @@ to another model service without the user's authorization for that destination.
 This workflow installs no models and requires no extra Python packages. The host
 may draft the ledger with its existing model; semantic judges remain a separately
 evaluated extension rather than an automatic permission or release decision.
+
+## Adaptive investigations
+
+Use this opt-in procedure when the user explicitly requests an adaptive
+investigation or gap-driven follow-up research. Example:
+
+```text
+/last30days changes in AI coding agents — investigate gaps and conflicting evidence adaptively
+```
+
+After the root's runtime bootstrap and applicable setup, invoke the installed
+helper with that validated interpreter:
+
+```text
+<PYTHON> <SKILL_DIR>/scripts/research_agent.py "<topic>" --emit json
+```
+
+The helper plans bounded research questions, calls the actual installed engine
+for evidence, optionally reads public source pages, extracts a claim ledger,
+checks exact quotations, and asks the configured reasoning provider for a typed
+contextual judgment: `supported`, `contradicted`, or `insufficient_evidence`.
+It searches again for unresolved questions until coverage or a code-owned limit
+stops the investigation. Model judgments cannot authorize arbitrary commands,
+change limits, suppress attribution errors, or approve a release.
+
+This helper is an ordinary-topic research path. Do not use it for discovery,
+comparison, hiring, or library operations that have their own required protocols.
+Its retrieval subprocesses disable browser-cookie access and research
+persistence; this milestone uses public evidence and excludes local corpus
+content from model inputs. It does not inherit consent to send private files to
+a model. Existing source APIs may still receive the research query.
+
+Reasoning uses the user's existing configured provider; `--provider` and
+`--model` select it explicitly. Existing endpoint overrides can target an already
+running compatible local service. No model is installed, started, or downloaded.
+Public-page reading uses the existing keyless Jina reader, which receives source
+URLs; `--no-page-reading` disables those additional requests. Read failures and
+truncation remain visible. A successful read does not authenticate a publisher.
+
+Use `--emit markdown` for a cited human-readable artifact. For requested JSON,
+relay the helper's JSON verbatim. Preserve its stop reason, unresolved questions,
+source limitations, and model-assessment labels when summarizing either artifact.
+Do not turn a typed `supported` judgment into a claim of independently verified
+truth or exhaustive coverage. A host that adds new factual prose must also
+account for those claims; the helper audits only its supplied ledger.
+
+Defaults are three rounds, six searches, 24 controller model calls, eight page
+read attempts, and a 180-second controller deadline. These are configurable via
+the helper's flags, not the ordinary engine's `--deep-research` flag. Underlying
+retrieval may make its own source/model calls; controller call counts do not
+measure those additional calls. Missing billing data is reported as unknown.
+See `CONFIGURATION.md` and `docs/adaptive-research.md` in the repository for the
+complete contract, limitations, and evaluation procedure.
+
+For an explicitly synthetic offline workflow demonstration:
+
+```text
+<PYTHON> <SKILL_DIR>/scripts/research_agent.py --demo --emit markdown
+```
+
+The demonstration uses scripted judgments and mock retrieval. Never present it
+as live research, a model accuracy benchmark, or evidence of factual improvement.

@@ -87,6 +87,55 @@ Every completed research pass writes a structured `last-report.json` cache besid
 
 ---
 
+## Adaptive research helper
+
+Opt in through the skill with an ordinary-topic request such as
+`/last30days AI coding agents — adaptive investigation with targeted follow-ups`.
+The skill reads its adaptive procedure in
+[agent mode](skills/last30days/references/agent-mode.md). The helper orchestrates
+the installed engine; it is distinct from the ordinary engine's
+`--deep-research` provider-source flag and the existing MCP `research` tool.
+
+For development and scripting only:
+
+```bash
+python3 skills/last30days/scripts/research_agent.py "your research topic" --emit markdown
+python3 skills/last30days/scripts/research_agent.py --demo --emit json
+```
+
+| Helper flag | Default / behavior |
+|---|---|
+| `--emit {json,markdown}` | JSON audit report by default; Markdown adds readable citations and unresolved questions. |
+| `--provider {auto,gemini,openai,xai,openrouter}` | Existing configured reasoning provider; no new credential store. |
+| `--model` | Override the selected provider's existing planner model pin. |
+| `--max-rounds` | 3 investigation rounds. |
+| `--max-searches` | 6 engine search attempts, including failed attempts. |
+| `--max-model-calls` | 24 controller model attempts; retrieval's own calls are separate. |
+| `--max-documents` | 8 public-page read attempts. |
+| `--max-seconds` | 180-second controller deadline; subprocess cleanup may add bounded overhead. |
+| `--search` | Optional ordinary engine source filter. |
+| `--no-page-reading` | Skip the additional Jina reader requests. |
+| `--output` | Save the selected artifact to the supplied path. |
+| `--demo` | Explicit offline synthetic demonstration; never uses live provider configuration. |
+
+The unattended helper reads process environment and global `.env` configuration;
+it does not load project `.claude/last30days.env`, Keychain, or pass stores.
+Supply needed provider/source keys through the process environment or global
+configuration. Provider endpoint overrides keep their existing validation rules.
+Compatible already-running local endpoints are optional; this helper does not
+download or start models. Live model/source APIs may charge for their calls.
+Unknown billing and transmission totals remain unknown in the report.
+
+Its default retrieval sources are Reddit, X, web, YouTube, Hacker News, and GitHub;
+`--search` explicitly selects other supported public sources. The helper's
+retrieval path disables browser cookies and research persistence.
+Model inputs use public evidence; local corpus rows and private URLs are excluded.
+The model receives the topic, questions, source excerpts, and claim context.
+The optional Jina reader receives public source URLs. Source fetches, provider
+calls, and their normal infrastructure can still create service-side logs;
+the helper's byte counters describe their stated scope, not a network packet
+capture. See [adaptive research design and evaluation](docs/adaptive-research.md).
+
 ## First-run onboarding
 
 When no credential source shows completed setup, the skill runs consent-driven onboarding that the model drives in chat. A missing global `SETUP_COMPLETE=true` marker first loads the setup reference to check process environment, project config, and other supported credential sources; it does not by itself start onboarding. The flow takes one of three forms depending on the host:

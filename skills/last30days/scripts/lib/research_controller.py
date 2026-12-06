@@ -1,0 +1,526 @@
+"""Bounded research orchestration with separate attribution and model judgments.
+
+Callbacks supply retrieval and inference. This module owns budgets, question
+coverage, public-source filtering and the evidence snapshot; it grants no model
+output authority to execute actions or certify truth.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+import hashlib
+import ipaddress
+import json
+import math
+import re
+import time
+import unicodedata
+from typing import Any, Callable, Literal
+from urllib.parse import urlsplit, urlunsplit
+
+import evidence_audit
+
+Verdict = Literal["supported", "contradicted", "insufficient_evidence"]
+_VERDICTS = frozenset(("supported", "contradicted", "insufficient_evidence"))
+
+
+@dataclass(frozen=True)
+class ResearchLimits:
+    max_rounds: int = 3
+    max_searches: int = 6
+    max_model_calls: int = 24
+    max_documents: int = 8
+    max_evidence: int = 40
+    max_claims: int = 12
+    max_questions: int = 4
+    max_seconds: float = 180.0
+    max_context_chars: int = 24000
+
+    def __post_init__(self):
+        for name in ("max_rounds", "max_searches", "max_model_calls", "max_documents",
+                     "max_evidence", "max_claims", "max_questions", "max_context_chars"):
+            value = getattr(self, name)
+            minimum = 0 if name in ("max_searches", "max_model_calls", "max_documents") else 1
+            if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+                raise ValueError(f"{name} must be an integer >= {minimum}")
+        if (isinstance(self.max_seconds, bool) or not isinstance(self.max_seconds, (int, float))
+                or not math.isfinite(self.max_seconds) or self.max_seconds < 0):
+            raise ValueError("max_seconds must be a finite nonnegative number")
+
+
+def _text(value: Any, maximum: int = 1000) -> str:
+    return value.strip()[:maximum] if isinstance(value, str) else ""
+
+
+def _query_key(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _public_url(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value) > 4096 or any(ord(c) < 32 for c in value):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").lower().rstrip(".")
+        if parts.scheme not in ("http", "https") or not host or parts.username or parts.password:
+            return None
+        if parts.port is not None and not 1 <= parts.port <= 65535:
+            return None
+        if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".home", ".lan")):
+            return None
+        try:
+            if not ipaddress.ip_address(host).is_global:
+                return None
+        except ValueError:
+            # Reject abbreviated/numeric IP forms and single-label local names.
+            if "." not in host or re.fullmatch(r"[0-9.]+", host) or host.startswith("0x"):
+                return None
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+    except (ValueError, UnicodeError):
+        return None
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class ResearchController:
+    def __init__(self, search: Callable, model: Callable, reader: Callable | None = None,
+                 *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic):
+        if not callable(search) or not callable(model) or (reader is not None and not callable(reader)):
+            raise TypeError("search, model and optional reader must be callable")
+        self.search, self.model, self.reader = search, model, reader
+        self.limits, self.clock = limits or ResearchLimits(), clock
+
+    def _remaining(self) -> float:
+        return max(0.0, self._deadline - self.clock())
+
+    def _budget(self, kind: str, count: int, maximum: int) -> bool:
+        if self._remaining() <= 0:
+            self._blocked = "max_seconds"
+            return False
+        if count >= maximum:
+            self._blocked = kind
+            return False
+        return True
+
+    def _fit_payload(self, stage: str, payload: dict) -> dict | None:
+        """Bound the entire request, preserving the spans a judge must evaluate."""
+        payload = json.loads(_json(payload))
+        limit = self.limits.max_context_chars
+        if len(_json(payload)) <= limit:
+            return payload
+        payload.pop("previous_claims", None)
+        evidence = payload.get("evidence", [])
+        quotes: dict[str, list[str]] = {}
+        if stage == "judge":
+            for citation in payload["claim"]["citations"]:
+                quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
+        while len(_json(payload)) > limit:
+            candidates = sorted(evidence, key=lambda row: len(row["excerpt"]), reverse=True)
+            shortened = False
+            for row in candidates:
+                text = row["excerpt"]
+                target = max(80, len(text) // 2)
+                if target >= len(text):
+                    continue
+                spans = [q for q in quotes.get(row["evidence_id"], []) if q in text]
+                if spans:
+                    start = min(text.index(q) for q in spans)
+                    end = max(text.index(q) + len(q) for q in spans)
+                    if end - start > target:
+                        continue
+                    left = max(0, min(start - (target - (end - start)) // 2, len(text) - target))
+                    row["excerpt"] = text[left:left + target]
+                else:
+                    row["excerpt"] = text[:target]
+                row["excerpt_truncated"] = True
+                shortened = True
+                break
+            if shortened:
+                continue
+            if evidence and stage != "judge":
+                evidence.pop(0)
+                continue
+            # Essential question/claim fields never silently disappear to fit.
+            return None
+        return payload
+
+    def _model(self, stage: str, payload: dict, events: list) -> dict | None:
+        if not self._budget("max_model_calls", self._metrics["model_calls"], self.limits.max_model_calls):
+            return None
+        bounded = self._fit_payload(stage, payload)
+        if bounded is None:
+            self._blocked = "max_context_chars"
+            events.append({"stage": stage, "status": "context_limit"})
+            return None
+        if self._remaining() <= 0:
+            self._blocked = "max_seconds"
+            return None
+        if stage == "extract":
+            self._extraction_context = {row["evidence_id"]: row["excerpt"] for row in bounded.get("evidence", [])}
+        serialized = _json(bounded)
+        event = {"stage": stage, "input_sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
+                 "input_chars": len(serialized),
+                 "evidence_context": [{"evidence_id": row["evidence_id"],
+                    "excerpt_sha256": hashlib.sha256(row["excerpt"].encode("utf-8")).hexdigest(),
+                    "excerpt_chars": len(row["excerpt"]), "excerpt_truncated": row["excerpt_truncated"]}
+                    for row in bounded.get("evidence", [])]}
+        self._metrics["model_calls"] += 1
+        self._metrics["model_input_payload_bytes"] += len(serialized.encode("utf-8"))
+        started = self.clock()
+        try:
+            response = self.model(stage, bounded, timeout_s=self._remaining())
+            event["elapsed_ms"] = round(max(0, self.clock() - started) * 1000, 3)
+            if self._remaining() <= 0:
+                self._blocked = "max_seconds"
+                events.append({**event, "status": "deadline_exceeded"})
+                return None
+            if not isinstance(response, dict):
+                raise ValueError("Model response must be an object")
+            events.append({**event, "status": "ok"})
+            return response
+        except Exception as exc:
+            self._metrics["model_failures"] += 1
+            event["elapsed_ms"] = round(max(0, self.clock() - started) * 1000, 3)
+            events.append({**event, "status": "error", "error_type": type(exc).__name__})
+            return None
+
+    def _packet(self) -> dict:
+        rows = self._evidence
+        packet = {
+            "schema_version": "1.0", "kind": "research-evidence", "query": self._topic,
+            "generated_at": None, "window": {"from": None, "to": None},
+            "source_status": {}, "results": [], "freshness_verdicts": [],
+            "evidence": rows,
+            "coverage": {"evidence_count": len(rows),
+                         "distinct_hosts": len({urlsplit(row["url"]).hostname for row in rows}),
+                         "by_source": dict(Counter(row["source"] for row in rows)),
+                         "by_date_state": dict(Counter(row["date_state"] for row in rows))},
+            "usage": {}, "semantic_verification": "separate_model_assessments",
+        }
+        packet["packet_id"] = evidence_audit.packet_id(packet)
+        return packet
+
+    def _add_evidence(self, source: dict, origin: dict, *, text: str | None = None) -> dict | None:
+        url = _public_url(source.get("url"))
+        platform = _text(source.get("source"), 64)
+        if not url or platform.lower() in ("corpus", "file", "local", "private"):
+            return None
+        raw = source.get("excerpt") if text is None else text
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        maximum = min(4000, self.limits.max_context_chars)
+        excerpt = raw[:maximum]
+        digest = hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
+        # Hash the complete supplied version, so equal prefixes do not collapse
+        # differing versions when the retained excerpt is truncated.
+        content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        key = (url, content_hash)
+        if key in self._seen_evidence:
+            row = self._seen_evidence[key]
+            if origin not in row["provenance"]:
+                row["provenance"].append(origin)
+            return row
+        if len(self._evidence) >= self.limits.max_evidence:
+            self._metrics["evidence_omitted"] += 1
+            return None
+        row = {
+            "evidence_id": f"E{len(self._evidence) + 1:04d}", "source": platform or "web",
+            "url": url, "title": _text(source.get("title"), 500),
+            "published_at": _text(source.get("published_at"), 40) or None,
+            "date_confidence": _text(source.get("date_confidence"), 30) or "unknown",
+            "date_state": source.get("date_state") if source.get("date_state") in ("in_window", "outside_window", "unknown") else "unknown",
+            "excerpt": excerpt, "excerpt_sha256": digest, "content_sha256": content_hash,
+            "excerpt_truncated": len(raw) > len(excerpt) or source.get("excerpt_truncated") is True,
+            "text_basis": "page" if text is not None else _text(source.get("text_basis"), 30) or "retrieved",
+            "provenance": [origin],
+        }
+        self._seen_evidence[key] = row
+        self._evidence.append(row)
+        return row
+
+    def _collect(self, packet: Any, event: dict, reads: list) -> None:
+        index = evidence_audit._evidence_index(packet)
+        event["packet_id"] = packet["packet_id"]
+        event["generated_at"] = _text(packet.get("generated_at"), 40) or None
+        window = packet.get("window")
+        event["window"] = {key: _text(window.get(key), 40) or None for key in ("from", "to")} if isinstance(window, dict) else {"from": None, "to": None}
+        statuses = packet.get("source_status", {})
+        if isinstance(statuses, dict):
+            failures = []
+            for source, status in list(statuses.items())[:100]:
+                state = status.get("state") if isinstance(status, dict) else status
+                if isinstance(source, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,40}", source) and state not in ("ok", "available", "disabled", "skipped", None):
+                    failures.append({"source": source, "status": state if state in ("partial", "error", "failed", "unavailable", "rate-limited", "timeout", "empty") else "source_failure"})
+            event["source_failures"] = failures
+            self._metrics["source_failures"] += len(failures)
+        for original_id, source in index.items():
+            origin = {"packet_id": packet["packet_id"], "evidence_id": original_id,
+                      "excerpt_sha256": source["excerpt_sha256"], "window": event["window"],
+                      "generated_at": event["generated_at"]}
+            row = self._add_evidence(source, origin)
+            if row is None or self.reader is None or row["url"] in self._read_urls:
+                continue
+            if not self._budget("max_documents", self._metrics["document_reads"], self.limits.max_documents):
+                # Page reading is optional: its exhaustion does not block synthesis.
+                if self._blocked == "max_documents":
+                    self._blocked = None
+                continue
+            self._read_urls.add(row["url"])
+            self._metrics["document_reads"] += 1
+            read_event = {"evidence_id": row["evidence_id"], "url": row["url"]}
+            reads.append(read_event)
+            try:
+                document = self.reader(self._evidence_view([row])[0], timeout_s=self._remaining())
+                if not isinstance(document, str) or not document.strip():
+                    raise ValueError("Reader did not return source text")
+                page = self._add_evidence(source, origin, text=document)
+                read_event["status"] = "ok" if page is not None else "evidence_limit"
+                if page is not None:
+                    read_event["page_evidence_id"] = page["evidence_id"]
+            except Exception as exc:
+                self._metrics["document_failures"] += 1
+                read_event.update(status="error", error_type=type(exc).__name__)
+
+    def _evidence_view(self, rows: list[dict] | None = None) -> list[dict]:
+        fields = ("evidence_id", "url", "title", "published_at", "date_confidence", "date_state", "excerpt", "excerpt_truncated", "text_basis")
+        return [{key: row[key] for key in fields} for row in (self._evidence if rows is None else rows)]
+
+    def _claims(self, response: dict | None, events: list) -> list[dict]:
+        self._invalid_claim_questions = set()
+        raw = response.get("claims") if isinstance(response, dict) else None
+        if not isinstance(raw, list):
+            self._invalid_claim_questions.update(q["question_id"] for q in self._questions)
+            events.append({"stage": "extract", "status": "invalid_claims"})
+            return []
+        claims = []
+        known = {q["question_id"] for q in self._questions}
+        if len(raw) > self.limits.max_claims:
+            self._invalid_claim_questions.update(known)
+        for item in raw[:self.limits.max_claims]:
+            if not isinstance(item, dict) or not isinstance(item.get("question_id"), str) or item["question_id"] not in known:
+                self._metrics["rejected_claims"] += 1
+                self._invalid_claim_questions.update(known)
+                continue
+            text = _text(item.get("text"), 2000)
+            if not text or len(item["text"].strip()) > 2000:
+                self._metrics["rejected_claims"] += 1
+                self._invalid_claim_questions.add(item["question_id"])
+                continue
+            citations = []
+            supplied = item.get("citations")
+            malformed = not isinstance(supplied, list) or len(supplied) > 8
+            if isinstance(supplied, list):
+                for citation in supplied[:8]:
+                    if (not isinstance(citation, dict)
+                            or not isinstance(citation.get("evidence_id"), str)
+                            or not isinstance(citation.get("quote"), str)
+                            or len(citation["evidence_id"]) > 100
+                            or len(citation["quote"]) > min(4000, self.limits.max_context_chars)):
+                        malformed = True
+                        continue
+                    citations.append({"evidence_id": _text(citation.get("evidence_id"), 100),
+                                      "quote": _text(citation.get("quote"), min(4000, self.limits.max_context_chars))})
+            if malformed:
+                self._invalid_claim_questions.add(item["question_id"])
+            self._claim_sequence += 1
+            claims.append({"claim_id": f"C{self._claim_sequence:04d}", "question_id": item["question_id"],
+                           "text": text, "citations": citations, "_malformed": malformed})
+        if not claims:
+            return []
+        packet = self._packet()
+        audit = evidence_audit.audit_claims(packet, {"packet_id": packet["packet_id"], "claims": claims})
+        index = evidence_audit._evidence_index(packet)
+        for claim, checked in zip(claims, audit["claims"]):
+            claim.update(structural_status=checked["structural_status"], issues=checked["issues"],
+                         verdict="insufficient_evidence", reason="Citation attribution failed.")
+            if claim.pop("_malformed"):
+                claim["structural_status"] = "invalid"
+                claim["issues"].append("malformed_citations")
+            if any(citation["quote"] not in self._extraction_context.get(citation["evidence_id"], "") for citation in claim["citations"]):
+                claim["structural_status"] = "invalid"
+                claim["issues"].append("quote_not_in_model_context")
+            if claim["structural_status"] != "valid":
+                continue
+            cited_ids = {citation["evidence_id"] for citation in claim["citations"]}
+            judgment = self._model("judge", {"topic": self._topic,
+                "question": next({key: question[key] for key in ("question_id", "question", "query")}
+                                 for question in self._questions if question["question_id"] == claim["question_id"]),
+                "claim": {key: claim[key] for key in ("claim_id", "question_id", "text", "citations")},
+                "evidence": self._evidence_view([row for key, row in index.items() if key in cited_ids])}, events)
+            if (judgment is not None and isinstance(judgment.get("verdict"), str)
+                    and judgment["verdict"] in _VERDICTS and _text(judgment.get("reason"))):
+                claim["verdict"] = judgment["verdict"]
+                claim["reason"] = _text(judgment["reason"])
+            else:
+                claim["reason"] = "Contextual judgment unavailable or invalid."
+        return claims
+
+    def _coverage(self) -> list[str]:
+        unresolved = []
+        for question in self._questions:
+            claims = [claim for claim in self._current_claims if claim["question_id"] == question["question_id"]]
+            supported = [claim["claim_id"] for claim in claims if claim["verdict"] == "supported" and claim["structural_status"] == "valid"]
+            pending = [claim["claim_id"] for claim in claims if claim["claim_id"] not in supported]
+            question.update(status="resolved" if supported and not pending and question["question_id"] not in self._invalid_claim_questions else "unresolved",
+                            supported_claim_ids=supported, unresolved_claim_ids=pending,
+                            extraction_validation_failed=question["question_id"] in self._invalid_claim_questions)
+            if question["status"] == "unresolved":
+                unresolved.append(question["question_id"])
+        return unresolved
+
+    def _followups(self, response: dict | None, unresolved: list[str], round_number: int) -> list[dict]:
+        by_id = {q["question_id"]: q for q in self._questions}
+        tasks, keys = [], set()
+        proposed = response.get("follow_up_queries", []) if isinstance(response, dict) else []
+        if isinstance(proposed, list):
+            for item in proposed[:self.limits.max_questions * 4]:
+                if not isinstance(item, dict) or item.get("question_id") not in unresolved:
+                    continue
+                query = _text(item.get("query"))
+                key = _query_key(query)
+                if query and key not in self._searched and key not in keys:
+                    tasks.append({"question_id": item["question_id"], "query": query,
+                                  "reason": _text(item.get("reason"), 500) or "Unresolved question needs additional evidence."})
+                    keys.add(key)
+        for qid in unresolved:
+            if any(task["question_id"] == qid for task in tasks):
+                continue
+            question = by_id[qid]
+            query = f"{question['query']} {('primary source evidence', 'independent evidence verification', 'contradictory evidence')[min(round_number - 1, 2)]}"[:1000]
+            key = _query_key(query)
+            if key not in self._searched and key not in keys:
+                tasks.append({"question_id": qid, "query": query,
+                              "reason": "Deterministic follow-up for an unresolved original question."})
+                keys.add(key)
+        return tasks[:self.limits.max_questions]
+
+    def run(self, topic: str) -> dict:
+        if not isinstance(topic, str) or not topic.strip():
+            raise ValueError("topic must be a nonempty string")
+        self._topic = topic.strip()[:2000]
+        self._started = self.clock()
+        self._deadline = self._started + self.limits.max_seconds
+        self._blocked = None
+        self._metrics = dict(search_calls=0, model_calls=0, document_reads=0,
+                             model_input_payload_bytes=0, search_failures=0, source_failures=0,
+                             model_failures=0, document_failures=0, rejected_claims=0, evidence_omitted=0)
+        self._evidence, self._current_claims, history = [], [], []
+        self._invalid_claim_questions, self._extraction_context = set(), {}
+        self._seen_evidence, self._searched, self._read_urls = {}, set(), set()
+        self._claim_sequence = 0
+        plan_events: list[dict] = []
+        plan = self._model("plan", {"topic": self._topic}, plan_events)
+        questions = []
+        raw_questions = plan.get("questions") if isinstance(plan, dict) else None
+        if isinstance(raw_questions, list):
+            for item in raw_questions[:self.limits.max_questions]:
+                if not isinstance(item, dict):
+                    continue
+                question, query = _text(item.get("question"), 500), _text(item.get("query"))
+                if question and query and question.casefold() not in {q["question"].casefold() for q in questions}:
+                    questions.append({"question_id": f"Q{len(questions) + 1}", "question": question, "query": query})
+        self._questions = questions or [{"question_id": "Q1", "question": self._topic[:500], "query": self._topic[:1000]}]
+        tasks = [{"question_id": q["question_id"], "query": q["query"], "reason": "Initial research question."} for q in self._questions]
+        stop_reason = "max_rounds"
+        unresolved = self._coverage()
+        for number in range(1, self.limits.max_rounds + 1):
+            round_entry: dict = {"round": number, "searches": [], "document_reads": [], "model_events": [], "claims": []}
+            history.append(round_entry)
+            for task in tasks:
+                if task["question_id"] not in unresolved:
+                    continue
+                key = _query_key(task["query"])
+                if key in self._searched:
+                    continue
+                if not self._budget("max_searches", self._metrics["search_calls"], self.limits.max_searches):
+                    break
+                self._searched.add(key)
+                self._metrics["search_calls"] += 1
+                event = {**task, "status": "ok"}
+                round_entry["searches"].append(event)
+                try:
+                    packet = self.search(task["query"], timeout_s=self._remaining())
+                    self._collect(packet, event, round_entry["document_reads"])
+                except Exception as exc:
+                    self._metrics["search_failures"] += 1
+                    event.update(status="error", error_type=type(exc).__name__)
+            response = None
+            if self._evidence and self._remaining() > 0:
+                response = self._model("extract", {"topic": self._topic,
+                    "questions": [{key: q[key] for key in ("question_id", "question", "query")} for q in self._questions],
+                    "evidence": self._evidence_view(), "previous_claims": self._current_claims}, round_entry["model_events"])
+                self._current_claims = self._claims(response, round_entry["model_events"])
+            unresolved = self._coverage()
+            round_entry["claims"] = json.loads(_json(self._current_claims))
+            round_entry["unresolved_question_ids"] = list(unresolved)
+            if not unresolved:
+                stop_reason = "coverage_complete"
+                break
+            tasks = self._followups(response, unresolved, number)
+            round_entry["follow_up_queries"] = tasks
+            if self._remaining() <= 0:
+                stop_reason = "max_seconds"
+                break
+            if self._blocked:
+                stop_reason = self._blocked
+                break
+            if self._metrics["search_calls"] >= self.limits.max_searches:
+                stop_reason = "max_searches"
+                break
+            if self._metrics["model_calls"] >= self.limits.max_model_calls:
+                stop_reason = "max_model_calls"
+                break
+            if not tasks:
+                stop_reason = "no_progress"
+                break
+        if not self._evidence and self._metrics["search_failures"] and stop_reason == "max_rounds":
+            stop_reason = "provider_failure"
+        packet = self._packet()
+        ledger = {"packet_id": packet["packet_id"], "claims": [
+            {key: claim[key] for key in ("claim_id", "question_id", "text", "citations")} for claim in self._current_claims]}
+        audit = evidence_audit.audit_claims(packet, ledger) if ledger["claims"] else {
+            "kind": "research-citation-audit", "schema_version": "1.0", "packet_id": packet["packet_id"],
+            "structural_status": "not_run", "semantic_support": "not_run", "scope": "supplied_claims_only", "claims": []}
+        metrics = {**self._metrics, "elapsed_ms": round(max(0, self.clock() - self._started) * 1000, 3),
+                   "cost_usd": None, "externally_transmitted_bytes": None}
+        return {"kind": "adaptive-research-report", "schema_version": "1.0", "topic": self._topic,
+                "questions": self._questions, "claims": self._current_claims, "evidence_packet": packet,
+                "claim_ledger": ledger, "citation_audit": audit, "history": history,
+                "planning_events": plan_events, "stop_reason": stop_reason, "metrics": metrics,
+                "limitations": ["Semantic verdicts are model assessments, not proof of truth.",
+                    "Coverage refers only to the defined questions, not exhaustive research.",
+                    "Distinct hosts do not establish source independence.",
+                    "Public evidence only; source dates are retained and never inferred from retrieval time.",
+                    "Model input bytes measure serialized callback payloads, not provider envelopes or total network traffic.",
+                    "Live charges and total external transmission are unknown unless measured by the runtime."]}
+
+
+def render_markdown(report: dict) -> str:
+    """Render assessed claims with explicit question gaps and original-source links."""
+    def safe(value: Any) -> str:
+        return str(value or "").replace("\r", " ").replace("\n", " ").replace("<", "&lt;").replace(">", "&gt;")
+    lines = [f"# Research: {safe(report.get('topic'))}", "", f"Stop reason: `{safe(report.get('stop_reason'))}`", "",
+             "Semantic verdicts are model assessments; citations establish attribution, not truth.", "", "## Questions", ""]
+    for question in report.get("questions", []):
+        lines.append(f"- **{safe(question['question_id'])} — {safe(question['status'])}:** {safe(question['question'])}")
+    lines.extend(["", "## Findings", ""])
+    index = {row["evidence_id"]: row for row in report.get("evidence_packet", {}).get("evidence", [])}
+    for claim in report.get("claims", []):
+        links = []
+        for citation in claim["citations"]:
+            row = index.get(citation["evidence_id"])
+            if row:
+                url = row["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+                links.append(f"[{safe(row['evidence_id'])}]({url})")
+        lines.append(f"- **{safe(claim['verdict'])}** — {safe(claim['text'])} {' '.join(links)}")
+        lines.append(f"  Attribution: {safe(claim['structural_status'])}. {safe(claim['reason'])}")
+    if not report.get("claims"):
+        lines.append("No assessable claims were produced.")
+    lines.extend(["", "## Limits", ""])
+    lines.extend(f"- {safe(item)}" for item in report.get("limitations", []))
+    metrics = report.get("metrics", {})
+    lines.extend(["", "## Run measurements", "", f"Searches: {metrics.get('search_calls', 0)}; model calls: {metrics.get('model_calls', 0)}; page reads: {metrics.get('document_reads', 0)}; elapsed: {metrics.get('elapsed_ms', 0)} ms.",
+                  f"Cost USD: {metrics.get('cost_usd') if metrics.get('cost_usd') is not None else 'unknown'}. External transmitted bytes: {metrics.get('externally_transmitted_bytes') if metrics.get('externally_transmitted_bytes') is not None else 'unknown'}."])
+    return "\n".join(lines) + "\n"
