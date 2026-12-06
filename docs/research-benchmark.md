@@ -9,9 +9,12 @@ batch optimization candidate, local snapshot
 `42a343471e38ada278e0b608a3db49ea1931467c`, failed the expected-fact recall gate:
 **12/15** compared with **15/15** for its contemporary individual control.
 Supported-claim precision was 100% under that rubric, which did not compensate
-for missing expected facts. This candidate was not pushed to the public PR.
-Experimental batch mode remains an explicit opt-in pending one bounded repair;
-no repaired-candidate result is claimed here.
+for missing expected facts. This candidate was not adopted as the default.
+The subsequent bounded repair recovered **13/15** development facts and **5/5**
+on a new held-out case, again missing the 15/15 preservation gate. Experimental
+batch mode remains an explicit opt-in. See the
+[full repair results](research-optimization-repair-results.md); neither failed
+candidate is described as accuracy-preserving.
 
 Keep that failed recall result separate from the older **12-call budget pilot**:
 its cap stopped a schedule that could require 15 semantic callbacks. The later
@@ -130,7 +133,7 @@ and adaptive batch arms, for eleven outputs. Keep its frozen topics, rubric,
 snapshots, caps, source access, execution order and all raw outputs, including
 the failed recall gate above. It is the first evaluation, not the repair result.
 
-The bounded repair phase plans **five new exploratory outputs**, including a
+The bounded repair phase produced **five new exploratory outputs**, including a
 fresh held-out case. The changes preserve explicit gaps for known questions so
 they block `coverage_complete`, and provide later extraction with compact prior
 supported claims and their cited spans. Latest claims still undergo fresh
@@ -148,7 +151,8 @@ again, retain the individual default.
 
 Report attempted and successful semantic, web and total hosted callback counts,
 per-stage and total latency, measured payload bytes, and unknown hosted token
-and cost values. No repair result or accuracy improvement is implied by this plan.
+and cost values. The result is recorded separately above; the frozen execution
+plan and all failed outcomes remain unchanged.
 
 For answer evaluation, freeze primary-source expected facts and scoring rules
 before viewing outputs. Score eligible factual assertions, expected-fact recall

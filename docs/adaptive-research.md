@@ -168,8 +168,11 @@ into a successful result. Any follow-up repair evaluation is
 exploratory after development feedback and uses a fresh held-out case. Old
 control outputs reused for comparison are noncontemporaneous and cannot
 isolate the effect of the repair from source, scheduling or model variation.
-No repaired-candidate result is claimed here; failed adoption retains the
-individual default.
+The single bounded repair recovered 13/15 development facts and 5/5 on a new
+held-out case. It reduced calls and observed latency but still missed the
+15/15 preservation gate, so individual remains the default. See the
+[repair results](research-optimization-repair-results.md) for the remaining
+compound-claim rejection problem and the separated measurements.
 
 See the [reproducible research comparison](research-benchmark.md) for the
 immutable upstream acquisition runner and the live model-comparison prerequisites.

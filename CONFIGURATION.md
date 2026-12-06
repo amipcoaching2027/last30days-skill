@@ -136,9 +136,10 @@ reconsideration: the latest extraction supplies the current ledger, and its
 claims must pass attribution and contextual judgment again. Prior verdicts are
 never carried forward automatically. These changes add no model-response fields or
 extra search, context or model-call allowance.
-The first frozen batch candidate failed its recall-preservation comparison;
-the public PR retains `individual` as the default while one bounded repair is
-evaluated. See [benchmark status](docs/research-benchmark.md).
+Both frozen batch candidates missed the recall-preservation gate: 12/15 facts
+initially and 13/15 after the bounded repair, versus the 15/15 individual
+reference. The default remains `individual`; batch remains experimental.
+See [repair results](docs/research-optimization-repair-results.md).
 
 The unattended helper reads process environment and global `.env` configuration;
 it does not load project `.claude/last30days.env`, Keychain, or pass stores.
