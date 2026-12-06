@@ -206,6 +206,18 @@ _STAGE_INSTRUCTIONS = {
         "Use contradicted for a clear correction or refutation; use insufficient_evidence for unresolved conflict, ambiguity, "
         "missing context, or unsupported inference. Your assessment is not proof of real-world truth."
     ),
+    "judge_batch": (
+        'Return {"judgments":[{"claim_id":"C1","verdict":"supported|contradicted|insufficient_evidence",'
+        '"reason":"..."}]}, with exactly one judgment for every supplied claim_id. '
+        "Judge each claim independently against its research question, identified by question_id. "
+        "Do not invent, omit or duplicate claim IDs. Support for one claim does not establish another. "
+        "Judge whether each claim's cited passages in context support the complete claim. Assess all supplied evidence, "
+        "including uncited competing context, conflicts and corrections. Exact quote membership alone is insufficient. "
+        "Check negation, qualifications, dates, entities and scope. When cached_snapshot=true, snapshot age is unverified; "
+        "publication dates and date_state alone do not establish currentness. Use insufficient_evidence for off-topic claims, "
+        "unresolved conflict, ambiguity, missing context or unsupported inference. Use contradicted for a clear correction "
+        "or refutation. These assessments are not proof of real-world truth."
+    ),
 }
 
 
@@ -362,11 +374,16 @@ class DemoModel:
                     "follow_up_queries": [] if measured else [{"question_id": question,
                         "query": "synthetic Atlas controlled benchmark throughput measurement",
                         "reason": "The preliminary note supplies no measured comparison; retrieve the benchmark fixture."}]}
-        if stage == "judge":
-            measured = "fictional benchmark" in payload.get("claim", {}).get("text", "")
-            return {"verdict": "supported" if measured else "insufficient_evidence",
-                    "reason": "The authored fixture explicitly contains the fictional comparison." if measured else
-                              "The preliminary note does not establish a measured throughput advantage."}
+        if stage in ("judge", "judge_batch"):
+            def assess(claim):
+                measured = "fictional benchmark" in claim.get("text", "")
+                return {"verdict": "supported" if measured else "insufficient_evidence",
+                        "reason": "The authored fixture explicitly contains the fictional comparison." if measured else
+                                  "The preliminary note does not establish a measured throughput advantage."}
+            if stage == "judge_batch":
+                return {"judgments": [{"claim_id": claim["claim_id"], **assess(claim)}
+                                      for claim in payload["claims"]]}
+            return assess(payload.get("claim", {}))
         raise ValueError("Unknown demo stage")
 
 
@@ -400,6 +417,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-rounds", type=_positive_int, default=3)
     parser.add_argument("--max-searches", type=_nonnegative_int, default=6)
     parser.add_argument("--max-model-calls", type=_nonnegative_int, default=24)
+    parser.add_argument("--judgment-mode", choices=("batch", "individual"), default="batch",
+                        help="Assess all current claims together (default) or one at a time")
     parser.add_argument("--max-documents", type=_nonnegative_int, default=8)
     parser.add_argument("--max-seconds", type=_positive_seconds, default=180.0)
     parser.add_argument("--search", help="Comma-separated public retrieval sources")
@@ -441,7 +460,8 @@ def main(argv: list[str] | None = None) -> int:
             model = ProviderModel(config, args.provider, args.model)
             search = EngineSearch(config, args.search)
             reader = None if args.no_page_reading else KeylessPageReader()
-        report = ResearchController(search, model, reader, limits=limits).run(topic)
+        report = ResearchController(search, model, reader, limits=limits,
+                                    judgment_mode=args.judgment_mode).run(topic)
         report["demo"] = args.demo
         report["synthetic"] = args.demo
         report["semantic_accuracy"] = "unmeasured"

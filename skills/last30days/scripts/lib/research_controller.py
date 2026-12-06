@@ -86,11 +86,15 @@ def _json(value: Any) -> str:
 
 class ResearchController:
     def __init__(self, search: Callable, model: Callable, reader: Callable | None = None,
-                 *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic):
+                 *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic,
+                 judgment_mode: str = "batch"):
         if not callable(search) or not callable(model) or (reader is not None and not callable(reader)):
             raise TypeError("search, model and optional reader must be callable")
+        if judgment_mode not in ("batch", "individual"):
+            raise ValueError("judgment_mode must be batch or individual")
         self.search, self.model, self.reader = search, model, reader
         self.limits, self.clock = limits or ResearchLimits(), clock
+        self.judgment_mode = judgment_mode
 
     def _remaining(self) -> float:
         return max(0.0, self._deadline - self.clock())
@@ -113,9 +117,12 @@ class ResearchController:
         payload.pop("previous_claims", None)
         evidence = payload.get("evidence", [])
         quotes: dict[str, list[str]] = {}
-        if stage == "judge":
-            for citation in payload["claim"]["citations"]:
-                quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
+        judging = stage in ("judge", "judge_batch")
+        if judging:
+            claims = [payload["claim"]] if stage == "judge" else payload["claims"]
+            for claim in claims:
+                for citation in claim["citations"]:
+                    quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
         while len(_json(payload)) > limit:
             candidates = sorted(evidence, key=lambda row: len(row["excerpt"]), reverse=True)
             shortened = False
@@ -139,7 +146,7 @@ class ResearchController:
                 break
             if shortened:
                 continue
-            if stage == "judge":
+            if judging:
                 # Competing evidence may be omitted only after shortening it;
                 # cited spans remain mandatory for an assessable judgment.
                 removable = next((i for i in range(len(evidence))
@@ -147,7 +154,7 @@ class ResearchController:
                 if removable is not None:
                     evidence.pop(removable)
                     continue
-            if evidence and stage != "judge":
+            if evidence and not judging:
                 evidence.pop(0)
                 continue
             # Essential question/claim fields never silently disappear to fit.
@@ -170,6 +177,8 @@ class ResearchController:
         serialized = _json(bounded)
         event = {"stage": stage, "input_sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
                  "input_chars": len(serialized),
+                 "claim_ids": [claim["claim_id"] for claim in bounded.get("claims", [])]
+                              if stage == "judge_batch" else [bounded["claim"]["claim_id"]] if stage == "judge" else [],
                  "evidence_context_omitted": max(0, len(payload.get("evidence", [])) - len(bounded.get("evidence", []))),
                  "evidence_context": [{"evidence_id": row["evidence_id"],
                     "excerpt_sha256": hashlib.sha256(row["excerpt"].encode("utf-8")).hexdigest(),
@@ -376,6 +385,12 @@ class ResearchController:
                 claim["issues"].append("quote_not_in_model_context")
             if claim["structural_status"] != "valid":
                 continue
+            claim["reason"] = "Contextual judgment unavailable or invalid."
+        valid_claims = [claim for claim in claims if claim["structural_status"] == "valid"]
+        if self.judgment_mode == "batch":
+            self._judge_batch(valid_claims, index, events)
+            return claims
+        for claim in valid_claims:
             cited_ids = {citation["evidence_id"] for citation in claim["citations"]}
             # The extractor must not control which conflicting sources the
             # judge sees. Cited rows go first; all other retrieved evidence is
@@ -393,6 +408,49 @@ class ResearchController:
             else:
                 claim["reason"] = "Contextual judgment unavailable or invalid."
         return claims
+
+    def _judge_batch(self, claims: list[dict], index: dict, events: list) -> None:
+        """Assess a complete round in one call; never fall back to N calls."""
+        if not claims:
+            return
+        cited_ids = {citation["evidence_id"] for claim in claims for citation in claim["citations"]}
+        question_ids = {claim["question_id"] for claim in claims}
+        rows = sorted(index.values(), key=lambda row: row["evidence_id"] not in cited_ids)
+        response = self._model("judge_batch", {"topic": self._topic,
+            "questions": [{key: question[key] for key in ("question_id", "question", "query")}
+                          for question in self._questions if question["question_id"] in question_ids],
+            "claims": [{key: claim[key] for key in ("claim_id", "question_id", "text", "citations")}
+                       for claim in claims],
+            "evidence": self._evidence_view(rows)}, events)
+        if response is None:
+            return
+        judgments = response.get("judgments")
+        expected_ids = {claim["claim_id"] for claim in claims}
+        if not isinstance(judgments, list) or len(judgments) > len(claims):
+            events.append({"stage": "judge_batch", "status": "invalid_judgments"})
+            return
+        validated = {}
+        for judgment in judgments:
+            if (not isinstance(judgment, dict)
+                    or not isinstance(judgment.get("claim_id"), str)
+                    or judgment["claim_id"] not in expected_ids
+                    or judgment["claim_id"] in validated
+                    or not isinstance(judgment.get("verdict"), str)
+                    or judgment["verdict"] not in _VERDICTS
+                    or not _text(judgment.get("reason"))):
+                events.append({"stage": "judge_batch", "status": "invalid_judgments"})
+                return
+            validated[judgment["claim_id"]] = judgment
+        for claim in claims:
+            judgment = validated.get(claim["claim_id"])
+            if judgment is not None:
+                claim["verdict"] = judgment["verdict"]
+                claim["reason"] = _text(judgment["reason"])
+            else:
+                claim["reason"] = "No contextual batch judgment was returned for this claim."
+        if len(validated) != len(claims):
+            events.append({"stage": "judge_batch", "status": "missing_judgments",
+                           "missing_count": len(claims) - len(validated)})
 
     def _coverage(self) -> list[str]:
         unresolved = []
@@ -524,6 +582,7 @@ class ResearchController:
         metrics = {**self._metrics, "elapsed_ms": round(max(0, self.clock() - self._started) * 1000, 3),
                    "cost_usd": None, "externally_transmitted_bytes": None}
         return {"kind": "adaptive-research-report", "schema_version": "1.0", "topic": self._topic,
+                "judgment_mode": self.judgment_mode,
                 "questions": self._questions, "claims": self._current_claims, "evidence_packet": packet,
                 "claim_ledger": ledger, "citation_audit": audit, "history": history,
                 "planning_events": plan_events, "stop_reason": stop_reason, "metrics": metrics,

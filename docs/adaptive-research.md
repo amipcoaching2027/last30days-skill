@@ -35,6 +35,23 @@ are `supported`, `contradicted`, and `insufficient_evidence`. Invalid or failed
 judgments cannot certify a claim. No workflow judgment grants permissions or
 changes test and release approval controls.
 
+The default `--judgment-mode batch` sends at most one `judge_batch` request per
+round that has claims with valid attribution. The request contains the topic,
+relevant questions, claim IDs and citations, and a shared evidence context. Its
+response contains individual `{claim_id, verdict, reason}` judgments. Each
+verdict must be `supported`, `contradicted`, or `insufficient_evidence`; a batch
+does not assign one verdict to the whole investigation. Unknown or duplicate
+IDs and malformed judgments invalidate the batch. Missing judgments leave the
+affected claims at `insufficient_evidence` and are recorded as missing.
+
+Use `--judgment-mode individual` to retain the earlier one-call-per-claim path
+for controlled comparison. Both modes share the same evidence, serialized
+context, search, page-read, deadline and model-attempt limits. Batch mode makes
+no additional individual calls after a failed, incomplete or oversized batch.
+For two rounds with six eligible claims each, the semantic call schedule can be
+one plan, two extractions and two batch judgments, instead of twelve individual
+judgments. This is a call-count bound, not a measured latency or accuracy result.
+
 The underlying engine is invoked as an argument-vector subprocess, with
 cookie access and research persistence disabled. Local corpus/private evidence
 is excluded from this milestone's semantic prompts. Public-page acquisition
@@ -67,8 +84,12 @@ data; the controller does not execute source-provided commands or arbitrary
 model-selected tools.
 
 Contextual claim checks include uncited competing evidence as well as cited
-passages. Under context pressure, cited spans remain mandatory; older uncited
+passages. A batch shares one context allowance across all of its claims; it does
+not multiply the allowance by the number of claims. Under context pressure, the
+union of cited spans remains mandatory; older uncited
 entries may be omitted, and each model event records the omitted entry count.
+If the essential batch context cannot fit, the controller records the limit and
+leaves the claims unresolved.
 This cannot rule out contradictions in omitted or undiscovered material.
 Cached-page status reaches extraction and judgment contexts independently of
 publication dates; a cached snapshot's age is unverified. Per-retrieval reasoning

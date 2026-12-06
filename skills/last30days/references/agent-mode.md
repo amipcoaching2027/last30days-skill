@@ -126,6 +126,12 @@ The helper plans bounded research questions, calls the actual installed engine
 for evidence, optionally reads public source pages, extracts a claim ledger,
 checks exact quotations, and asks the configured reasoning provider for a typed
 contextual judgment: `supported`, `contradicted`, or `insufficient_evidence`.
+By default, `--judgment-mode batch` uses at most one `judge_batch` request per
+round with eligible claims. Each claim still receives its own claim-ID-bound
+verdict and reason. Missing judgments remain unresolved; malformed, unknown or
+duplicate claim IDs cannot silently certify claims. Use
+`--judgment-mode individual` only when the caller needs the earlier per-claim
+judgment path, such as an explicit comparison control.
 It searches again for unresolved questions until coverage or a code-owned limit
 stops the investigation. Model judgments cannot authorize arbitrary commands,
 change limits, suppress attribution errors, or approve a release.
@@ -153,8 +159,13 @@ account for those claims; the helper audits only its supplied ledger.
 
 Defaults are three rounds, six searches, 24 controller model calls, eight page
 read attempts, and a 180-second controller deadline. These are configurable via
-the helper's flags, not the ordinary engine's `--deep-research` flag. Underlying
-retrieval may make its own source/model calls; controller call counts do not
+the helper's flags, not the ordinary engine's `--deep-research` flag.
+
+Both judgment modes use the same evidence and context limits. A batch shares
+one context budget and preserves the cited spans for all included claims;
+omitted uncited context remains visible. A failed or oversized batch does not
+trigger extra individual calls. Underlying retrieval may make its own
+source/model calls; controller call counts do not
 measure those additional calls. Missing billing data is reported as unknown.
 See `CONFIGURATION.md` and `docs/adaptive-research.md` in the repository for the
 complete contract, limitations, and evaluation procedure.

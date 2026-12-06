@@ -157,17 +157,30 @@ def test_provider_adapter_passes_json_payload_with_one_attempt_budget(monkeypatc
     assert "DUMMY_PROVIDER_SECRET" not in serialized
 
 
-def test_demo_main_never_constructs_a_live_provider_or_reads_live_config(monkeypatch, capsys):
+@pytest.mark.parametrize("mode", ["batch", "individual"])
+def test_demo_main_never_constructs_a_live_provider_or_reads_live_config(monkeypatch, capsys, mode):
     monkeypatch.setattr(cli, "ProviderModel", lambda *_a, **_kw: pytest.fail("Demo instantiated live provider"))
     monkeypatch.setattr(cli.env, "get_config", lambda *_a, **_kw: pytest.fail("Demo read live config"))
-    assert cli.main(["Synthetic demo", "--demo", "--emit", "json"]) == 0
+    assert cli.main(["Synthetic demo", "--demo", "--emit", "json", "--judgment-mode", mode]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["stop_reason"] == "coverage_complete"
     assert report.get("demo") is True
     assert report["metrics"]["cost_usd"] == 0
+    assert report["judgment_mode"] == mode
     assert len(report["history"]) >= 2
     assert report["history"][0]["claims"][0]["verdict"] == "insufficient_evidence"
     assert all(claim["verdict"] == "supported" for claim in report["claims"])
+
+
+def test_batch_stage_uses_independent_claim_ids_and_competing_context():
+    instruction = cli._STAGE_INSTRUCTIONS["judge_batch"]
+    assert all(term in instruction for term in ("claim_id", "question_id", "independently", "uncited", "insufficient_evidence"))
+    result = cli.DemoModel()("judge_batch", {"claims": [
+        {"claim_id": "C2", "text": "The fictional benchmark has measurements."},
+        {"claim_id": "C1", "text": "Unsupported preliminary inference."},
+    ]}, timeout_s=1)
+    assert [(row["claim_id"], row["verdict"]) for row in result["judgments"]] == [
+        ("C2", "supported"), ("C1", "insufficient_evidence")]
 
 
 def test_demo_cli_runs_from_an_installed_path_containing_spaces(tmp_path):

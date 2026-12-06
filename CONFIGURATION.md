@@ -111,12 +111,22 @@ python3 skills/last30days/scripts/research_agent.py --demo --emit json
 | `--max-rounds` | 3 investigation rounds. |
 | `--max-searches` | 6 engine search attempts, including failed attempts. |
 | `--max-model-calls` | 24 controller model attempts; retrieval's own calls are separate. |
+| `--judgment-mode {batch,individual}` | `batch` by default: at most one `judge_batch` call per round with eligible claims. `individual` retains one contextual judgment call per eligible claim as an explicit comparison control. |
 | `--max-documents` | 8 public-page read attempts. |
 | `--max-seconds` | 180-second controller deadline; subprocess cleanup may add bounded overhead. |
 | `--search` | Optional ordinary engine source filter. |
 | `--no-page-reading` | Skip the additional Jina reader requests. |
 | `--output` | Save the selected artifact to the supplied path. |
 | `--demo` | Explicit offline synthetic demonstration; never uses live provider configuration. |
+
+Both judgment modes use the same search, page-read, model-call, evidence and
+context limits. A batch returns a separate claim ID, typed verdict and reason
+for each assessed claim; it does not replace the claim ledger with one overall
+verdict. Missing judgments remain `insufficient_evidence`. Unknown or duplicate
+claim IDs and malformed verdicts cannot promote claims to supported. Context
+fitting preserves the cited spans for all claims in a batch and records omitted
+uncited evidence. If required context cannot fit or a limit blocks judgment,
+claims remain unresolved; no extra individual calls are made as a fallback.
 
 The unattended helper reads process environment and global `.env` configuration;
 it does not load project `.claude/last30days.env`, Keychain, or pass stores.
