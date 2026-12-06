@@ -21,7 +21,7 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLLER_COMMIT = "42a343471e38ada278e0b608a3db49ea1931467c"
+CONTROLLER_COMMIT = "af40732bc02e18862f0356e570f61841f8cacc56"
 _SPEC = importlib.util.spec_from_file_location("_acquisition_benchmark", Path(__file__).with_name("benchmark_adaptive_research.py"))
 ACQUISITION = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(ACQUISITION)
