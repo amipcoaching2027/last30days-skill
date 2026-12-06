@@ -116,6 +116,8 @@ release automatically.
 The skill includes the helper and controller. To keep the upload archive within
 the 200-file limit, the development-only archive builder and X parity comparison
 script are excluded from the uploaded `.skill` file; both remain in the Git repo.
-Runtime source adapters and routed instructions remain packaged. The MCP engine
-sync includes the helper's modules, but the MCP `research` tool's public interface
-does not expose adaptive execution in this milestone.
+Runtime source adapters and routed instructions remain packaged. MCP engine sync
+includes the controller in its library tree and its evidence-audit dependency.
+The standalone helper is shipped in the skill, rather than added to the MCP
+embed's engine entry points; the MCP `research` tool's public interface does not
+expose adaptive execution in this milestone.
