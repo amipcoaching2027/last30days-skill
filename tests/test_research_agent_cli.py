@@ -50,6 +50,44 @@ def test_engine_search_keeps_model_query_one_argv_and_isolates_side_effects(monk
     assert not (tmp_path / "SHOULD_NEVER_EXIST").exists()
 
 
+def test_engine_search_preserves_public_routing_auth_and_user_source_exclusions(monkeypatch):
+    calls = []
+
+    def run(_command, **kwargs):
+        calls.append(kwargs)
+        return subproc.SubprocResult(0, json.dumps(packet()), "")
+
+    monkeypatch.setattr(cli.subproc, "run_with_timeout", run)
+    monkeypatch.setenv("UNRELATED_PRIVATE_KEY", "DUMMY_AMBIENT_SECRET")
+    public_settings = {
+        "GITHUB_TOKEN": "DUMMY_GITHUB_TOKEN",
+        "LAST30DAYS_YOUTUBE_SSH_HOST": "public-video-host",
+        "YOUTUBE_PROXY": "socks5://127.0.0.1:1080",
+        "YT_PROXY": "http://proxy.example.org:3128",
+    }
+    config = {**public_settings, "EXCLUDE_SOURCES": " X,web ,CORPUS, ",
+              "AUTH_TOKEN": "DUMMY_BROWSER_SECRET", "CT0": "DUMMY_BROWSER_CSRF",
+              "LAST30DAYS_CORPUS_DIRS": "/private/source"}
+    cli.EngineSearch(config, "github,youtube")("public evidence", timeout_s=3)
+    child = calls[0]["env"]
+    for key, value in public_settings.items():
+        assert child[key] == value
+    assert set(child["EXCLUDE_SOURCES"].split(",")) == {"corpus", "telegram", "x", "web"}
+    assert child["FROM_BROWSER"] == child["REDDIT_FROM_BROWSER"] == "off"
+    assert child["LAST30DAYS_SKIP_KEYCHAIN"] == "1"
+    assert child["LAST30DAYS_CORPUS_DIRS"] == ""
+    assert not {"AUTH_TOKEN", "CT0", "UNRELATED_PRIVATE_KEY"}.intersection(child)
+
+
+def test_mock_child_does_not_inherit_live_public_source_credentials_or_routing(tmp_path):
+    config = {"GITHUB_TOKEN": "DUMMY_GITHUB_TOKEN", "YOUTUBE_PROXY": "http://proxy.example.org",
+              "YT_PROXY": "http://alias.example.org", "LAST30DAYS_YOUTUBE_SSH_HOST": "video-host",
+              "EXCLUDE_SOURCES": "reddit"}
+    child = cli._child_environment(config, tmp_path, mock=True)
+    assert not {"GITHUB_TOKEN", "YOUTUBE_PROXY", "YT_PROXY", "LAST30DAYS_YOUTUBE_SSH_HOST"}.intersection(child)
+    assert child["EXCLUDE_SOURCES"] == "corpus,telegram"
+
+
 @pytest.mark.parametrize("result", [
     subproc.SubprocResult(1, "", "DUMMY_ENGINE_SECRET"),
     subproc.SubprocResult(0, "not JSON DUMMY_ENGINE_SECRET", ""),
@@ -77,6 +115,24 @@ def test_page_reader_refuses_private_destinations_before_spawning(monkeypatch):
         row = packet()["evidence"][0]
         row["url"] = url
         assert reader(row, timeout_s=1) is None
+
+
+@pytest.mark.parametrize("cached,expected", [(True, True), (False, False), (None, None), ("true", None)])
+def test_page_reader_preserves_typed_cache_metadata_without_private_extras(monkeypatch, cached, expected):
+    calls = []
+    document = {"ok": True, "markdown": "Public source text.",
+                "cached_snapshot": cached, "private_extra": "DUMMY_READER_SECRET"}
+
+    def run(_command, **kwargs):
+        calls.append(kwargs)
+        return subproc.SubprocResult(0, json.dumps(document), "")
+
+    monkeypatch.setattr(cli.subproc, "run_with_timeout", run)
+    monkeypatch.setenv("OPENAI_API_KEY", "DUMMY_PROVIDER_SECRET")
+    result = cli.KeylessPageReader()(packet()["evidence"][0], timeout_s=3)
+    assert result == {"text": "Public source text.", "cached_snapshot": expected}
+    assert "OPENAI_API_KEY" not in calls[0]["env"]
+    assert "DUMMY_READER_SECRET" not in json.dumps(result)
 
 
 def test_provider_adapter_passes_json_payload_with_one_attempt_budget(monkeypatch):

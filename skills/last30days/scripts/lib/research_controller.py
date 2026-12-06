@@ -139,6 +139,14 @@ class ResearchController:
                 break
             if shortened:
                 continue
+            if stage == "judge":
+                # Competing evidence may be omitted only after shortening it;
+                # cited spans remain mandatory for an assessable judgment.
+                removable = next((i for i in range(len(evidence))
+                                  if evidence[i]["evidence_id"] not in quotes), None)
+                if removable is not None:
+                    evidence.pop(removable)
+                    continue
             if evidence and stage != "judge":
                 evidence.pop(0)
                 continue
@@ -162,6 +170,7 @@ class ResearchController:
         serialized = _json(bounded)
         event = {"stage": stage, "input_sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
                  "input_chars": len(serialized),
+                 "evidence_context_omitted": max(0, len(payload.get("evidence", [])) - len(bounded.get("evidence", []))),
                  "evidence_context": [{"evidence_id": row["evidence_id"],
                     "excerpt_sha256": hashlib.sha256(row["excerpt"].encode("utf-8")).hexdigest(),
                     "excerpt_chars": len(row["excerpt"]), "excerpt_truncated": row["excerpt_truncated"]}
@@ -197,7 +206,9 @@ class ResearchController:
                          "distinct_hosts": len({urlsplit(row["url"]).hostname for row in rows}),
                          "by_source": dict(Counter(row["source"] for row in rows)),
                          "by_date_state": dict(Counter(row["date_state"] for row in rows))},
-            "usage": {}, "semantic_verification": "separate_model_assessments",
+            "usage": {"retrieval_calls": self._retrieval_usage,
+                      "scope": "Sanitized engine-reported reasoning usage per retrieval; not total API charges."},
+            "semantic_verification": "separate_model_assessments",
         }
         packet["packet_id"] = evidence_audit.packet_id(packet)
         return packet
@@ -244,6 +255,15 @@ class ResearchController:
         index = evidence_audit._evidence_index(packet)
         event["packet_id"] = packet["packet_id"]
         event["generated_at"] = _text(packet.get("generated_at"), 40) or None
+        supplied_usage = packet.get("usage")
+        usage = None
+        if isinstance(supplied_usage, dict):
+            usage = {key: value for key, value in supplied_usage.items()
+                     if key in {"calls", "promptTokens", "completionTokens", "totalTokens",
+                                "prompt_tokens", "completion_tokens", "token_cost", "cost_unknown"}
+                     and type(value) in (int, float) and 0 <= value <= 10**15 and math.isfinite(value)}
+        event["usage"] = usage
+        self._retrieval_usage.append({"packet_id": packet["packet_id"], "usage": usage})
         window = packet.get("window")
         event["window"] = {key: _text(window.get(key), 40) or None for key in ("from", "to")} if isinstance(window, dict) else {"from": None, "to": None}
         statuses = packet.get("source_status", {})
@@ -273,9 +293,19 @@ class ResearchController:
             reads.append(read_event)
             try:
                 document = self.reader(self._evidence_view([row])[0], timeout_s=self._remaining())
+                page_origin = dict(origin)
+                if isinstance(document, dict):
+                    cached = document.get("cached_snapshot")
+                    cached = cached if type(cached) is bool else None
+                    page_origin["cached_snapshot"] = cached
+                    read_event["cached_snapshot"] = cached
+                    document = document.get("text")
+                else:
+                    page_origin["cached_snapshot"] = None
+                    read_event["cached_snapshot"] = None
                 if not isinstance(document, str) or not document.strip():
                     raise ValueError("Reader did not return source text")
-                page = self._add_evidence(source, origin, text=document)
+                page = self._add_evidence(source, page_origin, text=document)
                 read_event["status"] = "ok" if page is not None else "evidence_limit"
                 if page is not None:
                     read_event["page_evidence_id"] = page["evidence_id"]
@@ -285,7 +315,10 @@ class ResearchController:
 
     def _evidence_view(self, rows: list[dict] | None = None) -> list[dict]:
         fields = ("evidence_id", "url", "title", "published_at", "date_confidence", "date_state", "excerpt", "excerpt_truncated", "text_basis")
-        return [{key: row[key] for key in fields} for row in (self._evidence if rows is None else rows)]
+        return [{**{key: row[key] for key in fields},
+                 "cached_snapshot": next((origin["cached_snapshot"] for origin in reversed(row["provenance"])
+                                          if "cached_snapshot" in origin), None)}
+                for row in (self._evidence if rows is None else rows)]
 
     def _claims(self, response: dict | None, events: list) -> list[dict]:
         self._invalid_claim_questions = set()
@@ -344,11 +377,15 @@ class ResearchController:
             if claim["structural_status"] != "valid":
                 continue
             cited_ids = {citation["evidence_id"] for citation in claim["citations"]}
+            # The extractor must not control which conflicting sources the
+            # judge sees. Cited rows go first; all other retrieved evidence is
+            # offered within the same explicit context limit.
+            judgment_rows = sorted(index.values(), key=lambda row: row["evidence_id"] not in cited_ids)
             judgment = self._model("judge", {"topic": self._topic,
                 "question": next({key: question[key] for key in ("question_id", "question", "query")}
                                  for question in self._questions if question["question_id"] == claim["question_id"]),
                 "claim": {key: claim[key] for key in ("claim_id", "question_id", "text", "citations")},
-                "evidence": self._evidence_view([row for key, row in index.items() if key in cited_ids])}, events)
+                "evidence": self._evidence_view(judgment_rows)}, events)
             if (judgment is not None and isinstance(judgment.get("verdict"), str)
                     and judgment["verdict"] in _VERDICTS and _text(judgment.get("reason"))):
                 claim["verdict"] = judgment["verdict"]
@@ -407,6 +444,7 @@ class ResearchController:
                              model_input_payload_bytes=0, search_failures=0, source_failures=0,
                              model_failures=0, document_failures=0, rejected_claims=0, evidence_omitted=0)
         self._evidence, self._current_claims, history = [], [], []
+        self._retrieval_usage = []
         self._invalid_claim_questions, self._extraction_context = set(), {}
         self._seen_evidence, self._searched, self._read_urls = {}, set(), set()
         self._claim_sequence = 0

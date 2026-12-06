@@ -38,6 +38,7 @@ _CHILD_CONFIG_KEYS = frozenset({
     "XQUIK_API_KEY", "APIFY_API_TOKEN", "BRIGHTDATA_API_KEY", "X_BEARER_TOKEN",
     "DEEPLINE_API_KEY", "OPENAI_BASE_URL", "XAI_BASE_URL", "OPENROUTER_BASE_URL",
     "LAST30DAYS_X_BACKEND", "LAST30DAYS_REDDIT_BACKEND", "LAST30DAYS_YOUTUBE_BACKEND",
+    "GITHUB_TOKEN", "LAST30DAYS_YOUTUBE_SSH_HOST", "YOUTUBE_PROXY", "YT_PROXY",
 })
 
 # Keeping configuration loading inside this isolated process also prevents a
@@ -87,6 +88,10 @@ def _remaining_timeout(value: float) -> float:
 
 
 def _child_environment(config: dict[str, Any], temporary: Path, *, mock: bool) -> dict[str, str]:
+    excluded_sources = {"corpus", "telegram"}
+    configured_exclusions = config.get("EXCLUDE_SOURCES")
+    if not mock and isinstance(configured_exclusions, str):
+        excluded_sources.update(value.strip().lower() for value in configured_exclusions.split(",") if value.strip())
     child = {
         key: os.environ[key] for key in
         ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TMPDIR")
@@ -110,7 +115,7 @@ def _child_environment(config: dict[str, Any], temporary: Path, *, mock: bool) -
         "LAST30DAYS_STORE": "0", "LAST30DAYS_MEMORY_DIR": "",
         "LAST30DAYS_CORPUS_DIRS": "", "LAST30DAYS_CORPUS_IN_EXPORT": "false",
         "LAST30DAYS_DISCOVERY_QUEUE": "off", "LAST30DAYS_API_MODE": "direct",
-        "EXCLUDE_SOURCES": "corpus,telegram", "FROM_BROWSER": "off",
+        "EXCLUDE_SOURCES": ",".join(sorted(excluded_sources)), "FROM_BROWSER": "off",
         "BROWSER_CONSENT": "false", "REDDIT_FROM_BROWSER": "off",
         "LAST30DAYS_DEBUG": "0", "LAST30DAYS_STRICT_EXIT": "0",
     })
@@ -187,14 +192,18 @@ _STAGE_INSTRUCTIONS = {
         '"follow_up_queries":[{"question_id":"Q1","query":"...","reason":"..."}]}. '
         "Return a complete current claim set, replacing previous claims. Use only supplied question and evidence IDs. "
         "Copy quotes exactly from excerpts. Identify remaining gaps and contradicting evidence; do not infer missing facts. "
+        "When cached_snapshot=true, the page snapshot's age is unverified; publication dates and date_state alone do not establish currentness. "
         "A source repeating a claim does not establish independent corroboration."
     ),
     "judge": (
         'Return {"verdict":"supported|contradicted|insufficient_evidence","reason":"..."}, '
         "selecting exactly one verdict. Judge whether the cited passages in context support the complete claim. "
+        "Assess all supplied evidence, including uncited competing context. Citations identify the claim's "
+        "asserted support; other supplied evidence must still be considered for conflicts and corrections. "
         "Exact quote membership alone is insufficient. Check negation, qualifications, dates, entities, and scope. "
+        "When cached_snapshot=true, the page snapshot's age is unverified; publication dates and date_state alone do not establish currentness. "
         "The claim must also address the supplied research question; use insufficient_evidence for an off-topic claim. "
-        "Use contradicted when passages conflict with the claim; use insufficient_evidence for ambiguity, "
+        "Use contradicted for a clear correction or refutation; use insufficient_evidence for unresolved conflict, ambiguity, "
         "missing context, or unsupported inference. Your assessment is not proof of real-world truth."
     ),
 }
@@ -262,7 +271,7 @@ class KeylessPageReader:
     def __init__(self, scripts_dir: Path | None = None):
         self.scripts_dir = Path(scripts_dir or SCRIPTS_DIR).resolve()
 
-    def __call__(self, evidence: dict[str, Any], *, timeout_s: float) -> str | None:
+    def __call__(self, evidence: dict[str, Any], *, timeout_s: float) -> dict[str, Any] | None:
         timeout = min(_remaining_timeout(timeout_s), 20.0)
         url = evidence.get("url")
         if timeout < 1.0:
@@ -292,7 +301,8 @@ class KeylessPageReader:
             text = document.get("markdown")
             if document.get("ok") is not True or not isinstance(text, str) or not text.strip():
                 raise ValueError("Empty page")
-            return text
+            cached = document.get("cached_snapshot")
+            return {"text": text, "cached_snapshot": cached if isinstance(cached, bool) else None}
         except (ValueError, TypeError, AttributeError, RecursionError):
             raise RuntimeError("Page reader returned no usable document") from None
 

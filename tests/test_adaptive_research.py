@@ -199,6 +199,84 @@ def test_an_exact_quote_with_false_meaning_remains_contradicted():
     assert report["questions"][0]["status"] == "unresolved"
 
 
+def test_judge_receives_uncited_competing_evidence_before_accepting_claim():
+    preliminary = "The synthetic system supports concurrent writers."
+    correction = "Correction: the synthetic system permits only one writer at a time."
+
+    def judge(payload):
+        texts = [row["excerpt"] for row in payload["evidence"]]
+        assert preliminary in texts
+        return {"verdict": "contradicted" if correction in texts else "supported",
+                "reason": "The retrieved correction conflicts with the cited preliminary report."}
+
+    model = Model(extract=lambda _p, rows, _n: {"claims": [claim(rows[0], text=preliminary)]}, judge=judge)
+    report = ResearchController(Search(packet(preliminary, correction)), model,
+                                limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["claims"][0]["verdict"] == "contradicted"
+    assert report["questions"][0]["status"] == "unresolved"
+
+
+def test_tight_judge_context_preserves_citation_and_recent_competing_evidence():
+    correction = "Correction: the synthetic system permits only one writer at a time."
+    preliminary = "The synthetic system supports concurrent writers."
+    texts = [f"Unrelated synthetic context item {i}." for i in range(24)] + [correction, preliminary]
+
+    def judge(payload):
+        rows = payload["evidence"]
+        assert any(preliminary in row["excerpt"] for row in rows)
+        return {"verdict": "contradicted" if any(correction in row["excerpt"] for row in rows) else "supported",
+                "reason": "A recently retrieved correction remains visible within the bounded context."}
+
+    model = Model(extract=lambda _p, rows, _n: {"claims": [claim(rows[-1], text=preliminary)]}, judge=judge)
+    report = ResearchController(Search(packet(*texts)), model,
+        limits=limits(max_rounds=1, max_evidence=30, max_context_chars=4000)).run(TOPIC)
+    assert report["claims"][0]["verdict"] == "contradicted"
+    event = next(item for item in report["history"][0]["model_events"] if item["stage"] == "judge")
+    assert event["evidence_context_omitted"] > 0
+    assert event["input_chars"] <= 4000
+
+
+def test_retrieval_usage_is_retained_without_importing_arbitrary_metadata():
+    source = packet()
+    source["usage"] = {"calls": 2, "promptTokens": 123, "completionTokens": 45,
+                       "totalTokens": 168, "secret": "DUMMY_MUST_NOT_EXPORT"}
+    source["packet_id"] = evidence_audit.packet_id(source)
+    report = ResearchController(Search(source), Model(), limits=limits(max_rounds=1)).run(TOPIC)
+    usage = report["evidence_packet"]["usage"]
+    assert usage["retrieval_calls"][0]["usage"]["promptTokens"] == 123
+    assert report["history"][0]["searches"][0]["usage"]["completionTokens"] == 45
+    assert "DUMMY_MUST_NOT_EXPORT" not in json.dumps(report)
+    assert report["metrics"]["cost_usd"] is None
+
+
+def test_invalid_retrieval_counters_do_not_discard_valid_evidence():
+    source = packet()
+    source["usage"] = {"calls": True, "promptTokens": -5, "completionTokens": 10**1000}
+    source["packet_id"] = evidence_audit.packet_id(source)
+    report = ResearchController(Search(source), Model(), limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["metrics"]["search_failures"] == 0
+    assert report["evidence_packet"]["usage"]["retrieval_calls"][0]["usage"] == {}
+    assert report["evidence_packet"]["evidence"]
+
+
+@pytest.mark.parametrize("cached", [True, False, None])
+def test_structured_reader_preserves_snapshot_metadata_without_asserting_freshness(cached):
+    model = Model()
+    report = ResearchController(Search(), model,
+        lambda *_args, **_kwargs: {"text": SECOND, "cached_snapshot": cached},
+        limits=limits(max_rounds=1)).run(TOPIC)
+    read = report["history"][0]["document_reads"][0]
+    assert read["status"] == "ok"
+    assert read["cached_snapshot"] is cached
+    page = next(row for row in report["evidence_packet"]["evidence"] if row["text_basis"] == "page")
+    assert page["provenance"][0]["cached_snapshot"] is cached
+    assert page["date_state"] == "unknown"
+    for stage, payload, _timeout in model.calls:
+        if stage in {"extract", "judge"}:
+            page_context = next(row for row in payload["evidence"] if row["text_basis"] == "page")
+            assert page_context["cached_snapshot"] is cached
+
+
 @pytest.mark.parametrize("bad_citations", [None, "invalid", [None], [{"evidence_id": []}],
     [{"evidence_id": "E0001", "quote": {"text": FIRST}}]])
 def test_malformed_citations_fail_closed_without_crashing(bad_citations):

@@ -66,6 +66,14 @@ does not become a publication date. Evidence and model output remain untrusted
 data; the controller does not execute source-provided commands or arbitrary
 model-selected tools.
 
+Contextual claim checks include uncited competing evidence as well as cited
+passages. Under context pressure, cited spans remain mandatory; older uncited
+entries may be omitted, and each model event records the omitted entry count.
+This cannot rule out contradictions in omitted or undiscovered material.
+Cached-page status reaches extraction and judgment contexts independently of
+publication dates; a cached snapshot's age is unverified. Per-retrieval reasoning
+usage is retained separately from controller usage and total API charges.
+
 ## Provider and runtime choices
 
 This is an original stdlib implementation using the repo's existing provider
@@ -110,6 +118,9 @@ against adaptive output on the same labeled task set. Adopt semantic filtering
 only when its measured false support rate, latency, cost, and data exposure meet
 the intended use. Evaluation and test results do not authorize deployment or a
 release automatically.
+
+See the [reproducible research comparison](research-benchmark.md) for the
+immutable upstream acquisition runner and the live model-comparison prerequisites.
 
 ## Distribution
 
