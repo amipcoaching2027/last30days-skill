@@ -85,17 +85,90 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _expand_citation_payload(payload: dict, field: str) -> dict:
+    """Restore the exact inline state; reject ambiguous or dangling references."""
+    expanded = json.loads(_json(payload))
+    claims = expanded.get(field, [])
+    if not isinstance(claims, list) or any(not isinstance(claim, dict) for claim in claims):
+        raise ValueError("Citation payload claims must be objects")
+    if "citation_table" not in expanded:
+        if any("citation_refs" in claim for claim in claims):
+            raise ValueError("Citation references require a table")
+        return expanded
+    table = expanded.pop("citation_table")
+    if not isinstance(table, list) or not table:
+        raise ValueError("Citation table must be nonempty")
+    citations, pairs = {}, set()
+    for number, row in enumerate(table, 1):
+        if (not isinstance(row, dict) or set(row) != {"citation_id", "evidence_id", "quote"}
+                or row["citation_id"] != f"R{number:04d}"
+                or not isinstance(row["evidence_id"], str) or not row["evidence_id"]
+                or not isinstance(row["quote"], str) or not row["quote"]):
+            raise ValueError("Invalid citation table entry")
+        pair = (row["evidence_id"], row["quote"])
+        if pair in pairs:
+            raise ValueError("Citation table aliases are not allowed")
+        pairs.add(pair)
+        citations[row["citation_id"]] = {"evidence_id": row["evidence_id"], "quote": row["quote"]}
+    used = set()
+    for claim in claims:
+        if "citations" in claim or not isinstance(claim.get("citation_refs"), list):
+            raise ValueError("Compacted claims require only citation references")
+        refs = claim.pop("citation_refs")
+        if any(not isinstance(ref, str) or ref not in citations for ref in refs):
+            raise ValueError("Unknown citation reference")
+        used.update(refs)
+        claim["citations"] = [dict(citations[ref]) for ref in refs]
+    if used != set(citations):
+        raise ValueError("Unused citation table entries are not allowed")
+    return expanded
+
+
+def _intern_citation_payload(payload: dict, field: str) -> dict:
+    """Intern literal source/quote pairs only when both encodings become smaller."""
+    inline = _expand_citation_payload(payload, field)
+    compact = json.loads(_json(inline))
+    claims = compact.get(field, [])
+    table, pair_ids = [], {}
+    for claim in claims:
+        supplied = claim.pop("citations", None)
+        if not isinstance(supplied, list):
+            raise ValueError("Inline citations must be a list")
+        refs = []
+        for citation in supplied:
+            if (not isinstance(citation, dict) or set(citation) != {"evidence_id", "quote"}
+                    or not isinstance(citation["evidence_id"], str) or not citation["evidence_id"]
+                    or not isinstance(citation["quote"], str) or not citation["quote"]):
+                raise ValueError("Invalid inline citation")
+            pair = (citation["evidence_id"], citation["quote"])
+            if pair not in pair_ids:
+                ref = f"R{len(table) + 1:04d}"
+                pair_ids[pair] = ref
+                table.append({"citation_id": ref, **citation})
+            refs.append(pair_ids[pair])
+        claim["citation_refs"] = refs
+    if not table:
+        return inline
+    compact["citation_table"] = table
+    original, encoded = _json(inline), _json(compact)
+    return compact if (len(encoded) < len(original)
+                       and len(encoded.encode("utf-8")) < len(original.encode("utf-8"))) else inline
+
+
 class ResearchController:
     def __init__(self, search: Callable, model: Callable, reader: Callable | None = None,
                  *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic,
-                 judgment_mode: str = "individual"):
+                 judgment_mode: str = "individual", planning_mode: str = "model"):
         if not callable(search) or not callable(model) or (reader is not None and not callable(reader)):
             raise TypeError("search, model and optional reader must be callable")
         if judgment_mode not in ("batch", "individual"):
             raise ValueError("judgment_mode must be batch or individual")
+        if planning_mode not in ("model", "direct"):
+            raise ValueError("planning_mode must be model or direct")
         self.search, self.model, self.reader = search, model, reader
         self.limits, self.clock = limits or ResearchLimits(), clock
         self.judgment_mode = judgment_mode
+        self.planning_mode = planning_mode
 
     def _remaining(self) -> float:
         return max(0.0, self._deadline - self.clock())
@@ -112,6 +185,13 @@ class ResearchController:
     def _fit_payload(self, stage: str, payload: dict) -> dict | None:
         """Bound requests without dropping current or prior supported citations."""
         payload = json.loads(_json(payload))
+        field = "claims" if stage == "judge_batch" else "previous_claims" if stage == "extract" else None
+        try:
+            if field is not None and self.judgment_mode == "batch":
+                payload = _intern_citation_payload(payload, field)
+            inline = _expand_citation_payload(payload, field) if field is not None else payload
+        except ValueError:
+            return None
         limit = self.limits.max_context_chars
         if len(_json(payload)) <= limit:
             return payload
@@ -121,9 +201,9 @@ class ResearchController:
         if stage == "judge":
             claims = [payload["claim"]]
         elif stage == "judge_batch":
-            claims = payload["claims"]
+            claims = inline["claims"]
         else:
-            claims = payload.get("previous_claims", [])
+            claims = inline.get("previous_claims", [])
         for claim in claims:
             for citation in claim["citations"]:
                 quotes.setdefault(citation["evidence_id"], []).append(citation["quote"])
@@ -179,8 +259,15 @@ class ResearchController:
         if stage == "extract":
             self._extraction_context = {row["evidence_id"]: row["excerpt"] for row in bounded.get("evidence", [])}
         serialized = _json(bounded)
+        reference_field = "claims" if stage == "judge_batch" else "previous_claims" if stage == "extract" else None
+        inline_bytes = len(_json(_expand_citation_payload(bounded, reference_field)
+                          if reference_field is not None else bounded).encode("utf-8"))
+        saved_bytes = inline_bytes - len(serialized.encode("utf-8"))
         event = {"stage": stage, "input_sha256": hashlib.sha256(serialized.encode("utf-8")).hexdigest(),
                  "input_chars": len(serialized),
+                 "input_inline_equivalent_utf8_bytes": inline_bytes,
+                 "citation_interning_saved_bytes": saved_bytes,
+                 "citation_table_rows": len(bounded.get("citation_table", [])),
                  "claim_ids": [claim["claim_id"] for claim in bounded.get("claims", [])]
                               if stage == "judge_batch" else [bounded["claim"]["claim_id"]] if stage == "judge" else [],
                  "evidence_context_omitted": max(0, len(payload.get("evidence", [])) - len(bounded.get("evidence", []))),
@@ -190,6 +277,7 @@ class ResearchController:
                     for row in bounded.get("evidence", [])]}
         self._metrics["model_calls"] += 1
         self._metrics["model_input_payload_bytes"] += len(serialized.encode("utf-8"))
+        self._metrics["model_citation_interning_saved_bytes"] += saved_bytes
         started = self.clock()
         try:
             response = self.model(stage, bounded, timeout_s=self._remaining())
@@ -567,12 +655,13 @@ class ResearchController:
     def run(self, topic: str) -> dict:
         if not isinstance(topic, str) or not topic.strip():
             raise ValueError("topic must be a nonempty string")
-        self._topic = topic.strip()[:2000]
+        self._topic = topic if self.planning_mode == "direct" else topic.strip()[:2000]
         self._started = self.clock()
         self._deadline = self._started + self.limits.max_seconds
         self._blocked = None
         self._metrics = dict(search_calls=0, model_calls=0, document_reads=0,
-                             model_input_payload_bytes=0, search_failures=0, source_failures=0,
+                             model_input_payload_bytes=0, model_citation_interning_saved_bytes=0,
+                             search_failures=0, source_failures=0,
                              model_failures=0, document_failures=0, rejected_claims=0, evidence_omitted=0)
         self._evidence, self._current_claims, history = [], [], []
         self._retrieval_usage = []
@@ -582,16 +671,22 @@ class ResearchController:
         self._claim_sequence = 0
         self._group_sequence = 0
         plan_events: list[dict] = []
-        plan = self._model("plan", {"topic": self._topic}, plan_events)
         questions = []
-        raw_questions = plan.get("questions") if isinstance(plan, dict) else None
-        if isinstance(raw_questions, list):
-            for item in raw_questions[:self.limits.max_questions]:
-                if not isinstance(item, dict):
-                    continue
-                question, query = _text(item.get("question"), 500), _text(item.get("query"))
-                if question and query and question.casefold() not in {q["question"].casefold() for q in questions}:
-                    questions.append({"question_id": f"Q{len(questions) + 1}", "question": question, "query": query})
+        if self.planning_mode == "direct":
+            questions = [{"question_id": "Q1", "question": self._topic, "query": _text(self._topic)}]
+            plan_events.append({"stage": "plan", "status": "direct_seed",
+                "initial_query_truncated": len(self._topic.strip()) > 1000,
+                "question_chars": len(self._topic), "query_chars": len(questions[0]["query"])})
+        else:
+            plan = self._model("plan", {"topic": self._topic}, plan_events)
+            raw_questions = plan.get("questions") if isinstance(plan, dict) else None
+            if isinstance(raw_questions, list):
+                for item in raw_questions[:self.limits.max_questions]:
+                    if not isinstance(item, dict):
+                        continue
+                    question, query = _text(item.get("question"), 500), _text(item.get("query"))
+                    if question and query and question.casefold() not in {q["question"].casefold() for q in questions}:
+                        questions.append({"question_id": f"Q{len(questions) + 1}", "question": question, "query": query})
         self._questions = questions or [{"question_id": "Q1", "question": self._topic[:500], "query": self._topic[:1000]}]
         tasks = [{"question_id": q["question_id"], "query": q["query"], "reason": "Initial research question."} for q in self._questions]
         stop_reason = "max_rounds"
@@ -669,6 +764,7 @@ class ResearchController:
                    "cost_usd": None, "externally_transmitted_bytes": None}
         return {"kind": "adaptive-research-report", "schema_version": "1.0", "topic": self._topic,
                 "judgment_mode": self.judgment_mode,
+                "planning_mode": self.planning_mode,
                 "questions": self._questions, "claims": self._current_claims, "evidence_packet": packet,
                 "claim_ledger": ledger, "citation_audit": audit, "history": history,
                 "planning_events": plan_events, "stop_reason": stop_reason, "metrics": metrics,

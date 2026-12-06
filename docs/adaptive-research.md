@@ -54,6 +54,13 @@ For two rounds with six eligible claims each, the semantic call schedule can be
 one plan, two extractions and two batch judgments, instead of twelve individual
 judgments. This is a call-count bound, not a measured latency or accuracy result.
 
+`--planning-mode model` remains the default. Explicit `--planning-mode direct`
+seeds Q1 with the full unchanged user topic and uses its stripped first 1,000
+characters as the initial public query. This saves the planning callback and
+records whether the query was truncated; follow-up searches and all numeric
+limits remain bounded by the same controls. It does not reinterpret a question
+into additional model-generated subquestions.
+
 The experimental [atomic extraction protocol](atomic-claim-protocol.md) separates
 independently assessable facts before judgment. Batch extraction may emit up to
 six facts per bounded outer group. Code assigns independent claim IDs and an
@@ -66,8 +73,15 @@ Individual mode and original one-pass extraction keep the legacy shape.
 The outer group limit and aggregate text/unique-citation envelope remain
 bounded, while the flat ledger can contain up to six facts per group. The hosted
 comparison allows six groups and 36 fact IDs. All facts share the existing
-24,000-character serialized context limit; repeated citations can consume more
-space and cause a visible context-limit stop. This protocol adds no model call
+24,000-character serialized context limit. Batch judgment and previous-claim
+context can intern repeated literal `(evidence_id, quote)` pairs into a
+code-owned citation table when both serialized characters and UTF-8 bytes shrink.
+Ordered references preserve every pair and repetition; the fitter protects the
+same source-span union, and reports remain inline. Essential context that still
+cannot fit causes a visible context-limit stop. Batch extraction now asks for a
+compact complete answer, with roughly 6–12 facts as a soft target when sufficient;
+requested facets and qualifiers take priority, and all 36 hosted fact slots stay
+available. This protocol adds no model call
 and does not establish that the model's decomposition or verdicts are correct.
 
 The underlying engine is invoked as an argument-vector subprocess, with

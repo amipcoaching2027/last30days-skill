@@ -141,7 +141,21 @@ provenance and separate claim IDs before the existing batch judgment; the judge
 returns one typed verdict per supplied ID and cannot rewrite or add facts.
 Legacy extraction remains the path for individual mode and original one-pass
 comparisons. More fact IDs do not grant more context, model calls or searches;
-quote repetition can exhaust the same context budget.
+the compact candidate interns repeated exact citation pairs in batch context
+only when both serialized characters and UTF-8 bytes shrink. Resolve each
+`citation_refs` entry through the code-owned `citation_table` faithfully; never
+invent aliases or citation pairs. Extractor responses and final ledgers still
+use inline citations. The same referenced source spans must fit the unchanged
+context limit. Prioritize a compact complete answer over extra background;
+roughly 6–12 independently assessable facts is a soft target when sufficient,
+never a reason to omit requested facets or qualifiers or truncate valid facts.
+The full configured fact capacity remains available.
+Planning remains model-led by default. Only an explicitly requested direct
+planning run uses `--planning-mode direct`: code seeds the full unchanged topic
+as one question and its stripped first 1,000 characters as the public query,
+recording query truncation and skipping the planning callback. It does not add
+searches or alter the follow-up policy. Original one-pass comparisons reject
+direct mode.
 It searches again for unresolved questions until coverage or a code-owned limit
 stops the investigation. Model judgments cannot authorize arbitrary commands,
 change limits, suppress attribution errors, or approve a release.

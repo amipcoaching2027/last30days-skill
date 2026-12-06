@@ -104,7 +104,7 @@ triggering individual-call retries.
 |---|---|
 | Semantic callback cap | 24 attempts, including failures. |
 | Adaptive questions / rounds / searches | 2 / 2 / 4. The original arm performs one search and one extraction. |
-| Claim / evidence / serialized context caps | 6 claims / 40 evidence entries / 24,000 characters per semantic payload. |
+| Extraction / evidence / serialized context caps | 6 outer groups, up to 36 batch facts (6 legacy claims) / 40 evidence entries / 24,000 characters per semantic payload. |
 | Additional page reads | 6 attempts, at most 15 seconds each, in every arm. |
 | Arm / response / engine-search time limits | 600 / 120 / 60 seconds. |
 | Public source lanes | Reddit, Hacker News, GitHub and explicit keyless web; the same hosted web fallback is available to every arm. |
@@ -118,6 +118,20 @@ calls in batch mode (one plan, two extractions, two batch judgments), compared
 with fifteen in individual mode. These are schedule bounds, not live latency or
 accuracy measurements. An explicitly smaller cap remains enforced and can
 leave findings unassessed; preserve that outcome.
+
+The separate compact-context candidate adds explicit `--planning-mode direct`
+for adaptive runs; the harness defaults to `model` and rejects direct planning
+for the original arm. Direct mode replaces the planning callback with a
+code-owned question containing the unchanged topic and a bounded initial query.
+Batch context may losslessly intern repeated exact citation pairs when both
+serialized characters and UTF-8 bytes decrease. The protocol records the selected
+planning mode and citation encoding; payload measurements count what was sent.
+Extraction still returns inline citations, and the same source spans and
+24,000-character allowance apply. A soft 6–12-fact prompt target prioritizes a
+compact complete answer without reducing the allowed 36 hosted facts or omitting
+requested facets. These are protocol changes, not measured improvements.
+This candidate's separately frozen eight-output comparison preserves all prior
+phases and permits no repeats or post-output tuning.
 
 The earlier three-case hosted adaptive experiment used **31 semantic callbacks
 plus 7 hosted web callbacks, 38 total**. That is a historical result from the

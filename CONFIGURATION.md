@@ -112,6 +112,7 @@ python3 skills/last30days/scripts/research_agent.py --demo --emit json
 | `--max-searches` | 6 engine search attempts, including failed attempts. |
 | `--max-model-calls` | 24 controller model attempts; retrieval's own calls are separate. |
 | `--judgment-mode {batch,individual}` | `individual` by default: one contextual judgment call per eligible claim. Experimental `batch` is an explicit opt-in, with at most one `judge_batch` call per round with eligible claims. |
+| `--planning-mode {model,direct}` | `model` by default. Explicit `direct` seeds one question from the unchanged user topic and uses its stripped first 1,000 characters as the initial public query, without a planning model call. The report records query truncation; source and follow-up limits stay unchanged. |
 | `--max-documents` | 8 public-page read attempts. |
 | `--max-seconds` | 180-second controller deadline; subprocess cleanup may add bounded overhead. |
 | `--search` | Optional ordinary engine source filter. |
@@ -135,7 +136,11 @@ checks its attribution and support independently in the existing batch call.
 `ResearchLimits.max_claims` bounds outer groups, so the flattened ledger can
 contain up to six times that many facts; the hosted comparison uses six groups
 and at most 36 facts. Its existing four-distinct-citation-pair envelope applies
-per group. Repeated quotes still consume serialized payload space; the context,
+per group. Batch judgment and later-extraction context can encode repeated exact
+`(evidence_id, quote)` pairs once in a code-owned `citation_table`, with ordered
+`citation_refs` on each claim. This lossless encoding is selected only when both
+serialized characters and UTF-8 bytes decrease. All referenced source spans stay
+protected; reports and extractor responses retain inline citations. The context,
 response-byte, deadline and model-call caps do not increase. Individual mode and
 original one-pass extraction retain the legacy claim shape. See the
 [atomic protocol](docs/atomic-claim-protocol.md).

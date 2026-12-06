@@ -481,12 +481,15 @@ def build_parser():
     parser.add_argument("--response-timeout", default=120.0, type=ACQUISITION._positive_seconds)
     parser.add_argument("--max-model-calls", default=24, type=_model_call_limit)
     parser.add_argument("--judgment-mode", choices=("batch", "individual"), default="batch")
+    parser.add_argument("--planning-mode", choices=("model", "direct"), default="model")
     parser.add_argument("--max-page-reads", default=6, type=_page_read_limit)
     parser.add_argument("--host-web-search", action="store_true")
     return parser
 
 
 def run(args):
+    if args.arm == "original" and args.planning_mode != "model":
+        raise ValueError("Original one-pass arm does not support direct planning")
     cases = ACQUISITION.load_cases(args.topics_json)
     case = next((row for row in cases if row["case_id"] == args.case_id), None)
     if case is None:
@@ -531,6 +534,9 @@ def run(args):
         "sources": manifest["sources"], "as_of": args.as_of, "days": args.days,
         "host_web_search": args.host_web_search, "page_reads": args.max_page_reads, "page_timeout_s": 15,
         "judgment_mode": args.judgment_mode if args.arm == "adaptive" else "unassessed",
+        "planning_mode": args.planning_mode if args.arm == "adaptive" else "not_applicable",
+        "citation_encoding": ("inline_or_lossless_interned_pairs_v1"
+            if atomic_extraction and hasattr(runtime, "_CITATION_TABLE_INSTRUCTION") else "inline_pairs"),
         "extraction_protocol": "grouped_atomic_v1" if atomic_extraction else "legacy_claim_v1",
         "extraction_limits": {"max_groups": 6, "max_facts_per_group": 6 if atomic_extraction else 1,
             "max_text_chars_per_group": 2000, "max_distinct_citation_pairs_per_group": 4,
@@ -549,11 +555,15 @@ def run(args):
     if args.arm == "original":
         report = run_baseline(case["topic"], search, bridge, reader, audit, ResearchController, limits, deadline)
     else:
-        report = ResearchController(search, bridge, reader, limits=limits,
-                                    judgment_mode=args.judgment_mode).run(case["topic"])
+        controller_options = {"limits": limits, "judgment_mode": args.judgment_mode}
+        if args.planning_mode == "direct":
+            controller_options["planning_mode"] = "direct"
+        report = ResearchController(search, bridge, reader, **controller_options).run(case["topic"])
     report["benchmark_protocol"] = protocol
     report.setdefault("metrics", {}).update(bridge.measurements())
     report["metrics"]["judgment_mode"] = protocol["judgment_mode"]
+    report["metrics"]["planning_mode"] = protocol["planning_mode"]
+    report["metrics"]["citation_encoding"] = protocol["citation_encoding"]
     report["metrics"]["page_read_limit"] = args.max_page_reads
     report["metrics"]["extraction_protocol"] = protocol["extraction_protocol"]
     report["hosted_callback_events"] = bridge.events

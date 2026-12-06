@@ -122,6 +122,8 @@ def test_cli_judgment_mode_and_page_read_limits():
     assert (defaults.judgment_mode, defaults.max_page_reads) == ("batch", 6)
     custom = bridge.build_parser().parse_args(_cli_args() + ["--judgment-mode", "individual", "--max-page-reads", "0"])
     assert (custom.judgment_mode, custom.max_page_reads) == ("individual", 0)
+    assert defaults.planning_mode == "model"
+    assert bridge.build_parser().parse_args(_cli_args() + ["--planning-mode", "direct"]).planning_mode == "direct"
 
 
 @pytest.mark.parametrize("limit", ["-1", "7", "1.5"])
@@ -234,6 +236,42 @@ def test_original_companion_without_resolver_keeps_legacy_instruction(tmp_path):
     model("extract", {"topic": "Synthetic original topic"}, timeout_s=1)
 
 
+def test_hosted_compact_payload_is_measured_as_sent_and_output_stays_inline(tmp_path):
+    import research_agent
+    pair = {"evidence_id": "E0001", "quote": "Exact synthetic source words."}
+    payload = {"judgment_mode": "batch", "previous_claims": [
+        {"claim_id": "C0001", "question_id": "Q1", "text": "Synthetic prior fact", "citation_refs": ["R0001"]}],
+        "citation_table": [{"citation_id": "R0001", **pair}]}
+    response = {"claims": [{"question_id": "Q1", "facts": [
+        {"text": "Synthetic current fact", "citations": [pair]}]}], "follow_up_queries": []}
+    def deliver(_seconds):
+        request = json.loads((tmp_path / "0001.extract.request.json").read_text())
+        assert request["payload"] == payload
+        assert research_agent._CITATION_TABLE_INSTRUCTION in request["trusted_instruction"]
+        bridge.ACQUISITION._write_json(Path(request["response_file"]), response)
+    model = bridge.FileModelBridge(tmp_path, research_agent._STAGE_INSTRUCTIONS,
+        instruction_resolver=research_agent.stage_instruction, deadline=time.monotonic()+5, sleeper=deliver)
+    assert model("extract", payload, timeout_s=1) == response
+    assert len(model.events) == 1
+    assert model.events[0]["payload_utf8_bytes"] == len(bridge.ACQUISITION._json(payload).encode("utf-8"))
+
+
+@pytest.mark.parametrize("response", [
+    {"claims": [{"question_id": "Q1", "facts": [{"text": "Fact", "citation_refs": ["R0001"]}]}], "follow_up_queries": []},
+    {"claims": [], "follow_up_queries": [], "citation_table": []},
+])
+def test_extractor_cannot_create_aliases_or_return_reference_only_citations(response):
+    with pytest.raises(ValueError):
+        bridge.validate_response("extract", response, {"judgment_mode": "batch", "citation_table": []})
+
+
+def test_original_direct_planning_is_rejected_before_inputs_or_retrieval(monkeypatch):
+    monkeypatch.setattr(bridge.ACQUISITION, "load_cases", lambda *_: pytest.fail("Original direct arm read inputs"))
+    args = bridge.build_parser().parse_args(_cli_args() + ["--arm", "original", "--planning-mode", "direct"])
+    with pytest.raises(ValueError, match="Original one-pass"):
+        bridge.run(args)
+
+
 @pytest.mark.parametrize("judgments", [
     [],
     [{"claim_id": "C0001", "verdict": "supported", "reason": "Missing second claim"}],
@@ -260,7 +298,8 @@ def test_file_callback_batch_schema_uses_request_claim_ids(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["batch", "individual"])
-def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("planning_mode", ["model", "direct"])
+def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monkeypatch, mode, planning_mode):
     from types import SimpleNamespace
     import lib.research_controller as core
     observed = {}
@@ -282,7 +321,8 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
             pass
     def forbidden_reader(*_args, **_kwargs):
         pytest.fail("Zero page budget initialized live reader")
-    runtime = SimpleNamespace(_STAGE_INSTRUCTIONS={"judge_batch": "Batch judgments"}, KeylessPageReader=forbidden_reader)
+    runtime = SimpleNamespace(_STAGE_INSTRUCTIONS={"judge_batch": "Batch judgments"}, KeylessPageReader=forbidden_reader,
+        stage_instruction=lambda *_a: "Fixture", _CITATION_TABLE_INSTRUCTION="Fixture")
     monkeypatch.setattr(bridge.ACQUISITION, "load_cases", lambda _p: [{"case_id": "T1", "topic": "Public topic"}])
     monkeypatch.setattr(bridge.ACQUISITION, "extract_snapshot", lambda *_a: tmp_path / "snapshot")
     monkeypatch.setattr(bridge.ACQUISITION, "_load_runtime", lambda _p: (runtime, evidence_audit, None, _public_url))
@@ -291,13 +331,20 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
     monkeypatch.setattr(core, "ResearchController", Controller)
     monkeypatch.setattr(core, "render_markdown", lambda _r: "Fixture")
     args = bridge.build_parser().parse_args(_cli_args() + ["--output-dir", str(tmp_path / "result"),
-        "--judgment-mode", mode, "--max-page-reads", "0", "--max-model-calls", "12"])
+        "--judgment-mode", mode, "--planning-mode", planning_mode, "--max-page-reads", "0", "--max-model-calls", "12"])
     report = bridge.run(args)
     assert observed["judgment_mode"] == mode
+    if planning_mode == "direct":
+        assert observed["planning_mode"] == "direct"
+    else:
+        assert "planning_mode" not in observed  # Old pinned model-planning constructors remain compatible.
     assert observed["limits"].max_documents == 0
     assert observed["limits"].max_model_calls == observed["bridge_model_limit"] == 12
     assert report["benchmark_protocol"]["judgment_mode"] == report["metrics"]["judgment_mode"] == mode
     assert report["benchmark_protocol"]["page_reads"] == report["metrics"]["page_read_limit"] == 0
+    assert report["benchmark_protocol"]["planning_mode"] == report["metrics"]["planning_mode"] == planning_mode
+    encoding = "inline_or_lossless_interned_pairs_v1" if mode == "batch" else "inline_pairs"
+    assert report["benchmark_protocol"]["citation_encoding"] == report["metrics"]["citation_encoding"] == encoding
 
 
 @pytest.mark.parametrize("limit", ["0", "-1", "25", "1.5"])

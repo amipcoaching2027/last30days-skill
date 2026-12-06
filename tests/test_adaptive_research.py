@@ -7,7 +7,8 @@ import json
 import pytest
 
 import evidence_audit
-from lib.research_controller import ResearchController, ResearchLimits, render_markdown
+from lib.research_controller import (ResearchController, ResearchLimits, render_markdown,
+    _expand_citation_payload, _intern_citation_payload)
 
 
 TOPIC = "Synthetic accuracy investigation"
@@ -928,6 +929,190 @@ def test_atomic_facts_are_freshly_rejudged_after_new_competing_evidence():
     assert {entry["extraction_group_id"] for entry in report["claims"]} == {"G0002"}
     assert report["questions"][0]["status"] == "unresolved"
     assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch", "extract", "judge_batch"]
+
+
+@pytest.mark.parametrize("field", ["claims", "previous_claims"])
+def test_citation_interning_round_trip_preserves_exact_complete_state_and_source_identity(field):
+    quote = "Exact qualified evidence with Unicode \u03b1. " * 15
+    first = {"evidence_id": "E0001", "quote": quote}
+    other_source = {"evidence_id": "E0002", "quote": quote}
+    other_quote = {"evidence_id": "E0001", "quote": quote + "Different qualifier."}
+    payload = {"topic": "Original untouched question", "questions": [{"question_id": "Q1", "question": TOPIC}],
+        "evidence": [{"evidence_id": "E0001", "excerpt": quote + "Different qualifier."},
+                     {"evidence_id": "E0002", "excerpt": quote}],
+        field: [{"claim_id": f"C{n:04d}", "question_id": "Q1", "text": f"Qualified fact {n}.",
+                 "citations": [first, other_source, first, other_quote]} for n in range(6)]}
+    original = copy.deepcopy(payload)
+    compact = _intern_citation_payload(payload, field)
+    assert payload == original
+    assert len(compact["citation_table"]) == 3
+    assert compact[field][0]["citation_refs"] == ["R0001", "R0002", "R0001", "R0003"]
+    assert compact["citation_table"][0]["evidence_id"] == "E0001"
+    assert compact["citation_table"][1]["evidence_id"] == "E0002"
+    assert _expand_citation_payload(compact, field) == original
+    assert _intern_citation_payload(compact, field) == compact
+    assert len(json.dumps(compact, ensure_ascii=False).encode()) < len(json.dumps(original, ensure_ascii=False).encode())
+
+
+def test_unique_short_citation_keeps_the_smaller_inline_encoding():
+    payload = {"claims": [{"claim_id": "C1", "text": "Fact.",
+        "citations": [{"evidence_id": "E1", "quote": "Exact."}]}]}
+    assert _intern_citation_payload(payload, "claims") == payload
+    assert "citation_table" not in _intern_citation_payload(payload, "claims")
+
+
+@pytest.mark.parametrize("mutation", ["missing_table", "unknown_ref", "duplicate_id", "pair_alias",
+    "inline_and_refs", "unused_row", "nonlist_refs", "empty_table", "missing_refs"])
+def test_ambiguous_or_dangling_citation_references_fail_closed_even_below_context_cap(mutation):
+    row = {"citation_id": "R0001", "evidence_id": "E1", "quote": "Exact source quotation."}
+    payload = {"claims": [{"claim_id": "C1", "text": "Fact.", "citation_refs": ["R0001"]}],
+               "citation_table": [row], "evidence": []}
+    if mutation == "missing_table":
+        payload.pop("citation_table")
+    elif mutation == "unknown_ref":
+        payload["claims"][0]["citation_refs"] = ["R9999"]
+    elif mutation == "duplicate_id":
+        payload["citation_table"].append(copy.deepcopy(row))
+    elif mutation == "pair_alias":
+        payload["citation_table"].append({**row, "citation_id": "R0002"})
+        payload["claims"][0]["citation_refs"].append("R0002")
+    elif mutation == "inline_and_refs":
+        payload["claims"][0]["citations"] = [{"evidence_id": "E1", "quote": row["quote"]}]
+    elif mutation == "unused_row":
+        payload["citation_table"].append({**row, "citation_id": "R0002", "evidence_id": "E2"})
+    elif mutation == "nonlist_refs":
+        payload["claims"][0]["citation_refs"] = "R0001"
+    elif mutation == "empty_table":
+        payload["citation_table"] = []
+    elif mutation == "missing_refs":
+        payload["claims"][0].pop("citation_refs")
+    with pytest.raises(ValueError):
+        _expand_citation_payload(payload, "claims")
+    controller = batch_controller(Search(), BatchModel(), limits=limits(max_context_chars=24000))
+    assert controller._fit_payload("judge_batch", payload) is None
+
+
+@pytest.mark.parametrize("two_rounds", [False, True])
+def test_compact_citations_fit_36_facts_and_complete_quote_union_without_losing_competing_context(two_rounds):
+    quotes = [f"Qualified synthetic statement {n}: " + chr(65 + n) * 580 for n in range(4)]
+    texts = [quotes[0] + " Intervening context. " + quotes[1],
+             quotes[2] + " Additional context. " + quotes[3],
+             "Uncited competing source context is retained in full."]
+    observed = []
+
+    def extract(payload, rows, round_number):
+        if round_number == 2:
+            assert len(payload["previous_claims"]) == 36
+            assert len(payload["citation_table"]) == 4
+            inline = _expand_citation_payload(payload, "previous_claims")
+            assert all(len(entry["citations"]) == 4 for entry in inline["previous_claims"])
+            assert all(text in [row["excerpt"] for row in rows] for text in texts)
+        citations = [{"evidence_id": next(row["evidence_id"] for row in rows if quote in row["excerpt"]),
+                      "quote": quote} for quote in quotes]
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": f"Independent bounded fact {group}/{n}.", "citations": citations}
+            for n in range(6)]} for group in range(6)],
+            "follow_up_queries": [{"question_id": "Q1", "query": "independent qualified verification",
+                "reason": "A required independent verification remains."}] if two_rounds and round_number == 1 else []}
+
+    def batch(payload):
+        assert len(payload["claims"]) == 36
+        assert len(payload["citation_table"]) == 4
+        inline = _expand_citation_payload(payload, "claims")
+        assert len(json.dumps(inline, ensure_ascii=False, separators=(",", ":"))) > 24000
+        assert len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) <= 24000
+        assert {row["excerpt"] for row in payload["evidence"]} == set(texts)
+        for entry in inline["claims"]:
+            assert [citation["quote"] for citation in entry["citations"]] == quotes
+            for citation in entry["citations"]:
+                source = next(row for row in inline["evidence"] if row["evidence_id"] == citation["evidence_id"])
+                assert citation["quote"] in source["excerpt"]
+        observed.append(payload)
+        return {"judgments": [{"claim_id": entry["claim_id"], "verdict": "supported",
+            "reason": "Scripted assessment of each exact qualified fact."} for entry in payload["claims"]]}
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(Search(packet(*texts)), model,
+        limits=limits(max_claims=6, max_context_chars=24000)).run(TOPIC)
+    assert len(observed) == (2 if two_rounds else 1)
+    assert report["stop_reason"] == "coverage_complete"
+    assert len(report["claims"]) == 36
+    assert all("citations" in entry and "citation_refs" not in entry for entry in report["claim_ledger"]["claims"])
+    assert report["citation_audit"]["structural_status"] == "valid"
+    assert report["metrics"]["model_calls"] == (5 if two_rounds else 3)
+    assert report["metrics"]["model_citation_interning_saved_bytes"] > 40000
+    events = [entry for turn in report["history"] for entry in turn["model_events"] if "citation_table_rows" in entry]
+    assert sum(entry["citation_interning_saved_bytes"] for entry in events) == report["metrics"]["model_citation_interning_saved_bytes"]
+
+
+def test_genuinely_unique_essential_context_still_overflows_after_citation_compaction():
+    texts = [f"Unique qualified synthetic statement {n}: " + chr(65 + n % 26) * 560 for n in range(24)]
+
+    def extract(_payload, rows, _round):
+        assert len(rows) == 24
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": f"Independent qualified fact {group}/{n}.",
+             "citations": [{"evidence_id": rows[group * 4 + n % 4]["evidence_id"],
+                            "quote": rows[group * 4 + n % 4]["excerpt"]}]}
+            for n in range(6)]} for group in range(6)]}
+
+    model = BatchModel(extract=extract)
+    report = batch_controller(Search(packet(*texts)), model,
+        limits=limits(max_rounds=1, max_claims=6, max_evidence=40, max_context_chars=24000)).run(TOPIC)
+    assert len(report["claims"]) == 36
+    assert report["stop_reason"] == "max_context_chars"
+    assert all(entry["verdict"] == "insufficient_evidence" for entry in report["claims"])
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract"]
+
+
+def test_direct_planning_preserves_entire_untouched_topic_and_skips_only_the_plan_callback():
+    topic = "  Investigate all requested facets: " + "qualified subject; " * 140 + " final requested facet.  "
+
+    def extract(payload, rows, _round):
+        assert payload["topic"] == topic
+        assert payload["questions"][0]["question"] == topic
+        return {"claims": [claim(rows[0])], "follow_up_queries": []}
+
+    search, model = Search(), Model(extract=extract)
+    report = ResearchController(search, model, planning_mode="direct", limits=limits(max_context_chars=12000)).run(topic)
+    assert report["topic"] == topic
+    assert report["questions"][0]["question"] == topic
+    assert search.calls[0][0] == topic.strip()[:1000]
+    assert report["planning_events"] == [{"stage": "plan", "status": "direct_seed",
+        "initial_query_truncated": True, "question_chars": len(topic), "query_chars": 1000}]
+    assert report["planning_mode"] == "direct"
+    assert [stage for stage, _, _ in model.calls] == ["extract", "judge"]
+    assert report["metrics"]["model_calls"] == 2
+
+
+@pytest.mark.parametrize("mode", [None, [], True, "auto"])
+def test_invalid_planning_modes_are_rejected_before_any_callback(mode):
+    with pytest.raises(ValueError, match="planning_mode"):
+        ResearchController(Search(), Model(), planning_mode=mode)
+
+
+def test_direct_planning_does_not_bypass_model_or_time_budgets():
+    model = BatchModel()
+    report = ResearchController(Search(), model, judgment_mode="batch", planning_mode="direct",
+        limits=limits(max_model_calls=1)).run(TOPIC)
+    assert report["stop_reason"] == "max_model_calls"
+    assert report["metrics"]["model_calls"] == 1
+    assert all(entry["verdict"] == "insufficient_evidence" for entry in report["claims"])
+    assert [stage for stage, _, _ in model.calls] == ["extract"]
+    search, model = Search(), BatchModel()
+    report = ResearchController(search, model, planning_mode="direct", limits=limits(max_seconds=0)).run(TOPIC)
+    assert report["stop_reason"] == "max_seconds"
+    assert search.calls == [] and model.calls == []
+
+
+def test_direct_oversized_topic_fails_context_limit_without_dropping_requested_facets():
+    topic = "First required facet. " + "x" * 5000 + " Final required facet."
+    model = BatchModel()
+    report = ResearchController(Search(), model, judgment_mode="batch", planning_mode="direct",
+        limits=limits(max_context_chars=4000)).run(topic)
+    assert report["topic"] == topic and report["questions"][0]["question"] == topic
+    assert report["stop_reason"] == "max_context_chars"
+    assert model.calls == []
 
 
 @pytest.mark.parametrize("mode", ["individual", "batch"])

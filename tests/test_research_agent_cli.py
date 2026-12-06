@@ -32,6 +32,8 @@ def test_extraction_instruction_switch_is_owned_by_mode_metadata(mode):
         assert "concise exact quotes" in instruction
         assert "version" in instruction and "condition" in instruction
         assert "Do not add verdicts" in instruction
+        assert "six to twelve facts" in instruction and "soft target, not a limit" in instruction
+        assert "Never omit a requested facet" in instruction
     else:
         assert instruction == cli._STAGE_INSTRUCTIONS["extract"]
         assert '"facts"' not in instruction
@@ -52,6 +54,28 @@ def test_provider_uses_atomic_extract_instruction_without_extra_call(monkeypatch
     trusted, untrusted = requests[0][1].split("UNTRUSTED RESEARCH DATA (JSON)")
     assert '"facts"' in trusted
     assert '"judgment_mode": "batch"' in untrusted
+
+
+@pytest.mark.parametrize("stage,payload", [
+    ("extract", {"judgment_mode": "batch", "citation_table": []}),
+    ("judge_batch", {"citation_table": []}),
+])
+def test_compact_context_instruction_resolves_exact_pairs_but_requires_inline_outputs(stage, payload):
+    instruction = cli.stage_instruction(stage, payload)
+    assert cli._CITATION_TABLE_INSTRUCTION in instruction
+    assert "literal quote" in instruction and "preserving order" in instruction
+    assert "inline citations" in instruction and "never citation_refs" in instruction
+    assert "do not establish support" in instruction
+
+
+@pytest.mark.parametrize("stage,payload", [
+    ("extract", {"citation_table": []}),
+    ("extract", {"judgment_mode": "individual", "citation_table": []}),
+    ("judge", {"citation_table": []}),
+    ("judge_batch", {"evidence": [{"excerpt": "citation_table citation_refs"}]}),
+])
+def test_compact_context_guidance_does_not_change_legacy_or_source_selected_protocol(stage, payload):
+    assert cli.stage_instruction(stage, payload) == cli._STAGE_INSTRUCTIONS[stage]
 
 
 def test_engine_search_keeps_model_query_one_argv_and_isolates_side_effects(monkeypatch, tmp_path):
@@ -193,15 +217,19 @@ def test_provider_adapter_passes_json_payload_with_one_attempt_budget(monkeypatc
 
 
 @pytest.mark.parametrize("mode", ["batch", "individual"])
-def test_demo_main_never_constructs_a_live_provider_or_reads_live_config(monkeypatch, capsys, mode):
+@pytest.mark.parametrize("planning_mode", ["model", "direct"])
+def test_demo_main_never_constructs_a_live_provider_or_reads_live_config(monkeypatch, capsys, mode, planning_mode):
     monkeypatch.setattr(cli, "ProviderModel", lambda *_a, **_kw: pytest.fail("Demo instantiated live provider"))
     monkeypatch.setattr(cli.env, "get_config", lambda *_a, **_kw: pytest.fail("Demo read live config"))
-    assert cli.main(["Synthetic demo", "--demo", "--emit", "json", "--judgment-mode", mode]) == 0
+    assert cli.main(["Synthetic demo", "--demo", "--emit", "json", "--judgment-mode", mode,
+                     "--planning-mode", planning_mode]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["stop_reason"] == "coverage_complete"
     assert report.get("demo") is True
     assert report["metrics"]["cost_usd"] == 0
     assert report["judgment_mode"] == mode
+    assert report["planning_mode"] == planning_mode
+    assert report["metrics"]["model_calls"] == 4 + (planning_mode == "model")
     assert len(report["history"]) >= 2
     assert report["history"][0]["claims"][0]["verdict"] == "insufficient_evidence"
     assert all(claim["verdict"] == "supported" for claim in report["claims"])
@@ -221,6 +249,8 @@ def test_batch_stage_uses_independent_claim_ids_and_competing_context():
 def test_unadopted_batch_candidate_requires_explicit_cli_selection():
     assert cli.build_parser().parse_args(["Synthetic question"]).judgment_mode == "individual"
     assert cli.build_parser().parse_args(["Synthetic question", "--judgment-mode", "batch"]).judgment_mode == "batch"
+    assert cli.build_parser().parse_args(["Synthetic question"]).planning_mode == "model"
+    assert cli.build_parser().parse_args(["Synthetic question", "--planning-mode", "direct"]).planning_mode == "direct"
 
 
 def test_demo_cli_runs_from_an_installed_path_containing_spaces(tmp_path):
