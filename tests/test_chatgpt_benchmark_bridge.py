@@ -148,6 +148,92 @@ def test_batch_judgments_validate_complete_ids_and_typed_verdicts():
     assert bridge.validate_response("judge_batch", response, payload) is response
 
 
+def _grouped_extraction(facts=2):
+    return {"claims": [{"question_id": "Q1", "facts": [
+        {"text": f"Synthetic unit {i}.", "citations": [{"evidence_id": "E0001", "quote": "Exact synthetic source words"}]}
+        for i in range(facts)]}], "follow_up_queries": []}
+
+
+def test_grouped_extraction_preserves_six_by_six_envelope_and_legacy_shape():
+    response = _grouped_extraction(6)
+    response["claims"] *= 6
+    assert bridge.validate_response("extract", response, {"judgment_mode": "batch"}) is response
+    legacy = {"claims": [{"question_id": "Q1", "text": "Synthetic legacy claim", "citations": []}], "follow_up_queries": []}
+    assert bridge.validate_response("extract", legacy) is legacy
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"judgment_mode": "individual"}])
+def test_grouped_extraction_requires_explicit_batch_mode(payload):
+    with pytest.raises(ValueError, match="fact group"):
+        bridge.validate_response("extract", _grouped_extraction(), payload)
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda r: r["claims"][0].update(text="No hybrid shape"),
+    lambda r: r["claims"][0].update(facts=[]),
+    lambda r: r["claims"][0].update(facts=r["claims"][0]["facts"]*4),
+    lambda r: r["claims"][0]["facts"][0].update(verdict="supported"),
+    lambda r: r["claims"][0]["facts"][0].update(citations=[]),
+    lambda r: r["claims"][0]["facts"][0].update(citations=r["claims"][0]["facts"][0]["citations"]*5),
+    lambda r: [f.update(text="x"*1001) for f in r["claims"][0]["facts"]],
+    lambda r: r["claims"][0]["facts"][0]["citations"][0].update(quote="x"*4001),
+])
+def test_grouped_extraction_rejects_malformed_or_oversized_group(mutation):
+    response = _grouped_extraction()
+    mutation(response)
+    with pytest.raises(ValueError):
+        bridge.validate_response("extract", response, {"judgment_mode": "batch"})
+
+
+def test_grouped_extraction_caps_distinct_pairs_across_all_facts():
+    response = _grouped_extraction(5)
+    for i, fact in enumerate(response["claims"][0]["facts"]):
+        fact["citations"][0]["quote"] = f"Distinct exact quote {i}"
+    with pytest.raises(ValueError, match="distinct citation envelope"):
+        bridge.validate_response("extract", response, {"judgment_mode": "batch"})
+
+
+def test_batch_judgment_accepts_all_thirty_six_preassigned_ids_but_not_more():
+    claims = [{"claim_id": f"C{i:04d}"} for i in range(1, 37)]
+    response = {"judgments": [{**row, "verdict": "insufficient_evidence", "reason": "Synthetic unit lacks context"} for row in claims]}
+    assert bridge.validate_response("judge_batch", response, {"claims": claims}) is response
+    claims.append({"claim_id": "C0037"})
+    with pytest.raises(ValueError):
+        bridge.validate_response("judge_batch", response, {"claims": claims})
+
+
+def test_hosted_atomic_prompt_resolver_and_batch_bounds_do_not_use_legacy_six_claim_cap(tmp_path):
+    import research_agent
+    def deliver(_seconds):
+        request = next(p for p in tmp_path.glob("*.request.json")
+                       if not Path(json.loads(p.read_text())["response_file"]).exists())
+        row = json.loads(request.read_text())
+        if row["stage"] == "extract":
+            assert '"facts"' in row["trusted_instruction"]
+            response = _grouped_extraction()
+        else:
+            assert "at most 36" in row["trusted_instruction"]
+            assert "six claims" not in row["trusted_instruction"]
+            response = {"judgments": [{"claim_id": "C0001", "verdict": "insufficient_evidence", "reason": "Synthetic fixture"}]}
+        bridge.ACQUISITION._write_json(Path(row["response_file"]), response)
+    model = bridge.FileModelBridge(tmp_path, research_agent._STAGE_INSTRUCTIONS,
+        instruction_resolver=research_agent.stage_instruction, deadline=time.monotonic()+5, sleeper=deliver)
+    model("extract", {"judgment_mode": "batch"}, timeout_s=1)
+    model("judge_batch", {"claims": [{"claim_id": "C0001"}]}, timeout_s=1)
+    assert model.measurements()["hosted_model_callbacks_succeeded"] == 2
+
+
+def test_original_companion_without_resolver_keeps_legacy_instruction(tmp_path):
+    def deliver(_seconds):
+        request = json.loads((tmp_path / "0001.extract.request.json").read_text())
+        assert "LEGACY_EXTRACTION" in request["trusted_instruction"]
+        assert '"facts"' not in request["trusted_instruction"]
+        bridge.ACQUISITION._write_json(Path(request["response_file"]), {"claims": [], "follow_up_queries": []})
+    model = bridge.FileModelBridge(tmp_path, {"extract": "LEGACY_EXTRACTION"},
+                                   deadline=time.monotonic()+5, sleeper=deliver)
+    model("extract", {"topic": "Synthetic original topic"}, timeout_s=1)
+
+
 @pytest.mark.parametrize("judgments", [
     [],
     [{"claim_id": "C0001", "verdict": "supported", "reason": "Missing second claim"}],

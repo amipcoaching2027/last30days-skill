@@ -133,6 +133,15 @@ verdict and reason. Missing judgments remain unresolved; malformed, unknown or
 duplicate claim IDs cannot silently certify claims. Retain the individual
 default unless an experimental batch comparison is explicitly requested; the
 first frozen batch candidate failed its recall-preservation gate.
+The new batch candidate requests groups of one to six independently assessable,
+separately cited facts, within 2,000 total fact-text characters per group. Keep
+each fact's subject, conditions, version, defaults and negation explicit. Do not
+join a supported assertion to an unsupported extra clause. Code supplies group
+provenance and separate claim IDs before the existing batch judgment; the judge
+returns one typed verdict per supplied ID and cannot rewrite or add facts.
+Legacy extraction remains the path for individual mode and original one-pass
+comparisons. More fact IDs do not grant more context, model calls or searches;
+quote repetition can exhaust the same context budget.
 It searches again for unresolved questions until coverage or a code-owned limit
 stops the investigation. Model judgments cannot authorize arbitrary commands,
 change limits, suppress attribution errors, or approve a release.

@@ -782,6 +782,154 @@ def test_default_controller_keeps_individual_judgment_until_batch_is_selected():
     assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge"]
 
 
+def test_atomic_group_preserves_supported_fact_when_sibling_clause_is_unverified():
+    def extract(payload, rows, _round):
+        assert payload["judgment_mode"] == "batch"
+        citation = {"evidence_id": rows[0]["evidence_id"], "quote": rows[0]["excerpt"]}
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": "The synthetic experiment reduced latency.", "citations": [citation]},
+            {"text": "The synthetic experiment always improves accuracy.", "citations": [citation]},
+        ]}], "follow_up_queries": []}
+
+    def batch(payload):
+        assert len(payload["claims"]) == 2
+        return {"judgments": [{"claim_id": entry["claim_id"],
+            "verdict": "supported" if "reduced latency" in entry["text"] else "insufficient_evidence",
+            "reason": "Assess each original qualified fact independently against the evidence."}
+            for entry in reversed(payload["claims"])]}
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1, max_model_calls=3)).run(TOPIC)
+    assert [entry["verdict"] for entry in report["claims"]] == ["supported", "insufficient_evidence"]
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["citation_audit"]["structural_status"] == "valid"
+    assert {entry["extraction_group_id"] for entry in report["claims"]} == {"G0001"}
+    assert {entry["extraction_group_id"] for entry in report["claim_ledger"]["claims"]} == {"G0001"}
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch"]
+
+
+def test_six_groups_of_six_facts_share_one_batch_call_and_keep_unique_ids():
+    def extract(_payload, rows, _round):
+        citation = {"evidence_id": rows[0]["evidence_id"], "quote": rows[0]["excerpt"]}
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": f"Independent fact {group}/{fact}.", "citations": [citation]}
+            for fact in range(6)]} for group in range(6)]}
+
+    model = BatchModel(extract=extract)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1, max_claims=6,
+        max_context_chars=24000, max_model_calls=3)).run(TOPIC)
+    assert len(report["claims"]) == 36
+    assert len({entry["claim_id"] for entry in report["claims"]}) == 36
+    assert len({entry["extraction_group_id"] for entry in report["claims"]}) == 6
+    assert all(entry["verdict"] == "supported" for entry in report["claims"])
+    assert report["stop_reason"] == "coverage_complete"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch"]
+    assert len(model.calls[-1][1]["claims"]) == 36
+
+
+@pytest.mark.parametrize("mutation", ["empty", "too_many", "text_budget", "whitespace_budget", "missing_citation",
+    "unknown_fact_key", "unknown_group_key", "citation_pair_budget", "wrong_facts_type"])
+def test_malformed_atomic_group_is_rejected_whole_instead_of_truncated_or_partly_promoted(mutation):
+    def extract(_payload, rows, _round):
+        citation = {"evidence_id": rows[0]["evidence_id"], "quote": rows[0]["excerpt"]}
+        fact = {"text": "A bounded independent fact.", "citations": [citation]}
+        group = {"question_id": "Q1", "facts": [copy.deepcopy(fact), copy.deepcopy(fact)]}
+        if mutation == "empty":
+            group["facts"] = []
+        elif mutation == "too_many":
+            group["facts"] = [copy.deepcopy(fact) for _ in range(7)]
+        elif mutation == "text_budget":
+            group["facts"][1]["text"] = "x" * 2000
+        elif mutation == "whitespace_budget":
+            group["facts"][1]["text"] += " " * 2000
+        elif mutation == "missing_citation":
+            group["facts"][1]["citations"] = []
+        elif mutation == "unknown_fact_key":
+            group["facts"][1]["verdict"] = "supported"
+        elif mutation == "unknown_group_key":
+            group["verdict"] = "supported"
+        elif mutation == "citation_pair_budget":
+            group["facts"][0]["citations"] = [{"evidence_id": f"E{n:04d}", "quote": "Observed text."} for n in range(8)]
+            group["facts"][1]["citations"] = [{"evidence_id": "E9999", "quote": "Different observed text."}]
+        elif mutation == "wrong_facts_type":
+            group["facts"] = "not a list"
+        return {"claims": [group]}
+
+    model = BatchModel(extract=extract)
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["claims"] == []
+    assert report["questions"][0]["extraction_validation_failed"] is True
+    assert report["questions"][0]["status"] == "unresolved"
+    assert any(event["status"] == "invalid_fact_group" for event in report["history"][0]["model_events"])
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract"]
+
+
+def test_atomic_fact_quote_attribution_is_checked_before_its_semantic_assessment():
+    def extract(_payload, rows, _round):
+        citation = {"evidence_id": rows[0]["evidence_id"], "quote": rows[0]["excerpt"]}
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": "The synthetic experiment reduced latency.", "citations": [citation]},
+            {"text": "A fabricated fact.", "citations": [{**citation, "quote": "Invented quotation."}]},
+        ]}]}
+
+    def batch(payload):
+        assert len(payload["claims"]) == 1
+        assert payload["claims"][0]["text"] == "The synthetic experiment reduced latency."
+        return {"judgments": [{"claim_id": payload["claims"][0]["claim_id"],
+            "verdict": "supported", "reason": "Only the attributable fact is assessed."}]}
+
+    report = batch_controller(Search(), BatchModel(extract=extract, batch=batch), limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["claims"][0]["verdict"] == "supported"
+    assert report["claims"][1]["structural_status"] == "invalid"
+    assert report["claims"][1]["verdict"] == "insufficient_evidence"
+    assert report["questions"][0]["status"] == "unresolved"
+
+
+def test_individual_mode_does_not_silently_switch_to_nested_atomic_extraction():
+    def extract(payload, rows, _round):
+        assert payload["judgment_mode"] == "individual"
+        citation = {"evidence_id": rows[0]["evidence_id"], "quote": rows[0]["excerpt"]}
+        return {"claims": [{"question_id": "Q1", "facts": [{"text": "A fact.", "citations": [citation]}]}]}
+
+    model = Model(extract=extract)
+    report = individual_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    assert not report["claims"]
+    assert report["questions"][0]["status"] == "unresolved"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract"]
+
+
+def test_atomic_facts_are_freshly_rejudged_after_new_competing_evidence():
+    correction = "Correction: the synthetic experiment increased latency."
+
+    def extract(payload, rows, round_number):
+        original = next(row for row in rows if FIRST in row["excerpt"])
+        citation = {"evidence_id": original["evidence_id"], "quote": FIRST}
+        if round_number == 2:
+            assert {entry["text"] for entry in payload["previous_claims"]} == {
+                "The synthetic experiment reduced latency.", "Accuracy was not measured."}
+        return {"claims": [{"question_id": "Q1", "facts": [
+            {"text": "The synthetic experiment reduced latency.", "citations": [citation]},
+            {"text": "Accuracy was not measured.", "citations": [citation]},
+        ]}], "follow_up_queries": [{"question_id": "Q1", "query": "synthetic latency correction",
+            "reason": "Check the requested result against an independent correction."}] if round_number == 1 else []}
+
+    def batch(payload):
+        corrected = any(row["excerpt"] == correction for row in payload["evidence"])
+        return {"judgments": [{"claim_id": entry["claim_id"],
+            "verdict": "contradicted" if corrected and "reduced latency" in entry["text"] else "supported",
+            "reason": "Assess the current fact against all supplied competing evidence."}
+            for entry in payload["claims"]]}
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(Search(packet(FIRST), packet(correction)), model,
+        limits=limits(max_model_calls=5, max_context_chars=6000)).run(TOPIC)
+    assert all(entry["verdict"] == "supported" for entry in report["history"][0]["claims"])
+    assert [entry["verdict"] for entry in report["claims"]] == ["contradicted", "supported"]
+    assert {entry["extraction_group_id"] for entry in report["claims"]} == {"G0002"}
+    assert report["questions"][0]["status"] == "unresolved"
+    assert [stage for stage, _, _ in model.calls] == ["plan", "extract", "judge_batch", "extract", "judge_batch"]
+
+
 @pytest.mark.parametrize("mode", ["individual", "batch"])
 def test_supported_subset_with_declared_gap_continues_until_a_new_extract_clears_it(mode):
     def extract(_payload, rows, round_number):

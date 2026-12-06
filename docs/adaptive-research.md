@@ -54,6 +54,22 @@ For two rounds with six eligible claims each, the semantic call schedule can be
 one plan, two extractions and two batch judgments, instead of twelve individual
 judgments. This is a call-count bound, not a measured latency or accuracy result.
 
+The experimental [atomic extraction protocol](atomic-claim-protocol.md) separates
+independently assessable facts before judgment. Batch extraction may emit up to
+six facts per bounded outer group. Code assigns independent claim IDs and an
+`extraction_group_id`, checks each fact's exact citations, and submits the valid
+facts together in the same single judgment callback. An unsupported additional
+fact can remain unresolved while another fact in the group receives its own
+supported judgment. Judges do not author replacement claims or split text.
+Individual mode and original one-pass extraction keep the legacy shape.
+
+The outer group limit and aggregate text/unique-citation envelope remain
+bounded, while the flat ledger can contain up to six facts per group. The hosted
+comparison allows six groups and 36 fact IDs. All facts share the existing
+24,000-character serialized context limit; repeated citations can consume more
+space and cause a visible context-limit stop. This protocol adds no model call
+and does not establish that the model's decomposition or verdicts are correct.
+
 The underlying engine is invoked as an argument-vector subprocess, with
 cookie access and research persistence disabled. Local corpus/private evidence
 is excluded from this milestone's semantic prompts. Public-page acquisition

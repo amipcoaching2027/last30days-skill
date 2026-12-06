@@ -128,6 +128,18 @@ fitting preserves the cited spans for all claims in a batch and records omitted
 uncited evidence. If required context cannot fit or a limit blocks judgment,
 claims remain unresolved; no extra individual calls are made as a fallback.
 
+Experimental batch extraction can return bounded fact groups instead of one
+compound assertion. Each group contains at most six separately cited facts and
+at most 2,000 total fact-text characters. Code assigns each fact its own ID and
+checks its attribution and support independently in the existing batch call.
+`ResearchLimits.max_claims` bounds outer groups, so the flattened ledger can
+contain up to six times that many facts; the hosted comparison uses six groups
+and at most 36 facts. Its existing four-distinct-citation-pair envelope applies
+per group. Repeated quotes still consume serialized payload space; the context,
+response-byte, deadline and model-call caps do not increase. Individual mode and
+original one-pass extraction retain the legacy claim shape. See the
+[atomic protocol](docs/atomic-claim-protocol.md).
+
 In the repair candidate, a valid extractor-declared follow-up gap for a known
 question blocks `coverage_complete`, even when other claims for that question
 are supported. Later extractions receive compact prior supported claims and

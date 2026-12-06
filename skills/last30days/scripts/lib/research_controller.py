@@ -22,6 +22,7 @@ import evidence_audit
 
 Verdict = Literal["supported", "contradicted", "insufficient_evidence"]
 _VERDICTS = frozenset(("supported", "contradicted", "insufficient_evidence"))
+_FACTS_PER_GROUP = 6
 
 
 @dataclass(frozen=True)
@@ -343,7 +344,24 @@ class ResearchController:
         known = {q["question_id"] for q in self._questions}
         if len(raw) > self.limits.max_claims:
             self._invalid_claim_questions.update(known)
+        expanded = []
         for item in raw[:self.limits.max_claims]:
+            if self.judgment_mode != "batch" or not isinstance(item, dict) or "facts" not in item:
+                expanded.append({key: value for key, value in item.items() if key != "extraction_group_id"}
+                                if isinstance(item, dict) else item)
+                continue
+            facts = self._fact_group(item)
+            if facts is None:
+                self._metrics["rejected_claims"] += 1
+                qid = item.get("question_id")
+                self._invalid_claim_questions.update({qid} if isinstance(qid, str) and qid in known else known)
+                events.append({"stage": "extract", "status": "invalid_fact_group"})
+                continue
+            self._group_sequence += 1
+            group_id = f"G{self._group_sequence:04d}"
+            expanded.extend({"question_id": item["question_id"], **fact, "extraction_group_id": group_id}
+                            for fact in facts)
+        for item in expanded:
             if not isinstance(item, dict) or not isinstance(item.get("question_id"), str) or item["question_id"] not in known:
                 self._metrics["rejected_claims"] += 1
                 self._invalid_claim_questions.update(known)
@@ -371,7 +389,9 @@ class ResearchController:
                 self._invalid_claim_questions.add(item["question_id"])
             self._claim_sequence += 1
             claims.append({"claim_id": f"C{self._claim_sequence:04d}", "question_id": item["question_id"],
-                           "text": text, "citations": citations, "_malformed": malformed})
+                           "text": text, "citations": citations, "_malformed": malformed,
+                           **({"extraction_group_id": item["extraction_group_id"]}
+                              if "extraction_group_id" in item else {})})
         if not claims:
             return []
         packet = self._packet()
@@ -411,6 +431,40 @@ class ResearchController:
             else:
                 claim["reason"] = "Contextual judgment unavailable or invalid."
         return claims
+
+    def _fact_group(self, item: dict) -> list[dict] | None:
+        """Validate a bounded extraction group before flattening any member.
+
+        The group is a packing unit, never a shared semantic verdict. Its text
+        and distinct citations retain the legacy per-claim content envelope;
+        each member subsequently receives its own attribution and judgment.
+        """
+        if set(item) != {"question_id", "facts"} or not isinstance(item["question_id"], str):
+            return None
+        facts = item["facts"]
+        if not isinstance(facts, list) or not 1 <= len(facts) <= _FACTS_PER_GROUP:
+            return None
+        text_chars = 0
+        citation_pairs = set()
+        for fact in facts:
+            if (not isinstance(fact, dict) or set(fact) != {"text", "citations"}
+                    or not isinstance(fact["text"], str) or not fact["text"].strip()
+                    or not isinstance(fact["citations"], list) or not 1 <= len(fact["citations"]) <= 8):
+                return None
+            text_chars += len(fact["text"])
+            if text_chars > 2000:
+                return None
+            for citation in fact["citations"]:
+                if (not isinstance(citation, dict) or set(citation) != {"evidence_id", "quote"}
+                        or not isinstance(citation["evidence_id"], str) or not citation["evidence_id"].strip()
+                        or len(citation["evidence_id"]) > 100
+                        or not isinstance(citation["quote"], str) or not citation["quote"].strip()
+                        or len(citation["quote"]) > min(4000, self.limits.max_context_chars)):
+                    return None
+                citation_pairs.add((citation["evidence_id"], citation["quote"]))
+            if len(citation_pairs) > 8:
+                return None
+        return facts
 
     def _judge_batch(self, claims: list[dict], index: dict, events: list) -> None:
         """Assess a complete round in one call; never fall back to N calls."""
@@ -526,6 +580,7 @@ class ResearchController:
         self._extract_gaps = []
         self._seen_evidence, self._searched, self._read_urls = {}, set(), set()
         self._claim_sequence = 0
+        self._group_sequence = 0
         plan_events: list[dict] = []
         plan = self._model("plan", {"topic": self._topic}, plan_events)
         questions = []
@@ -568,6 +623,7 @@ class ResearchController:
                                    for claim in self._current_claims
                                    if claim["structural_status"] == "valid" and claim["verdict"] == "supported"]
                 response = self._model("extract", {"topic": self._topic,
+                    "judgment_mode": self.judgment_mode,
                     "questions": [{key: q[key] for key in ("question_id", "question", "query")} for q in self._questions],
                     "evidence": self._evidence_view(), "previous_claims": previous_claims}, round_entry["model_events"])
                 self._current_claims = self._claims(response, round_entry["model_events"])
@@ -603,7 +659,9 @@ class ResearchController:
             stop_reason = "provider_failure"
         packet = self._packet()
         ledger = {"packet_id": packet["packet_id"], "claims": [
-            {key: claim[key] for key in ("claim_id", "question_id", "text", "citations")} for claim in self._current_claims]}
+            {**{key: claim[key] for key in ("claim_id", "question_id", "text", "citations")},
+             **({"extraction_group_id": claim["extraction_group_id"]} if "extraction_group_id" in claim else {})}
+            for claim in self._current_claims]}
         audit = evidence_audit.audit_claims(packet, ledger) if ledger["claims"] else {
             "kind": "research-citation-audit", "schema_version": "1.0", "packet_id": packet["packet_id"],
             "structural_status": "not_run", "semantic_support": "not_run", "scope": "supplied_claims_only", "claims": []}
