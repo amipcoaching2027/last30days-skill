@@ -2,13 +2,19 @@
 title: Current repair state
 date: 2026-12-08
 updated: 2026-12-09
-status: failed-developer-screening
-last_verified_source: 5447dcd73dabc46d803e35f11e544fa4b1f54ab1
+status: failed-finite-evaluation-reverted
+last_verified_source: 8378d231795485a9e9f74bbc3586440e2c3cf159
 ---
 
 # Current repair state
 
-The latest authorized query repair is complete as a bounded developer investigation, with the project target **unmet**. [The current record](20261209_query-repair.md) preserves both three-case pilots: 15/15 facts each; 53/54 support, 10 calls, 601,665.955ms for query preservation; 59/59 support, 12 calls, 730,425.158ms for the reverted context candidate. No final comparison or new held-out case followed failed readiness. Retained code passed 14,157 tests with 88.70% coverage and the 200-file package check. The final source/publication pointer is `outputs/QUERY-REPAIR-PUBLICATION.json`, created after documentation commit; do not infer its state here.
+## Latest bounded support/call repair
+
+The latest [bounded support/call repair](20261209_support-repair.md) completed one candidate and all **20** current-comparison outcomes. Candidate facts were **14/15, 14/15, 11/15** versus original **10/15, 9/15, 9/15**; support was **110/113** versus **131/131**. Candidate semantic callbacks were **12 / 12 / 10**, follow-up cases **3 / 3 / 2**, mean controller time **230.0s** versus **79.9s**, and fresh recovery **2/5** for both. The target remains **unmet**. Candidate `bb7a5d0` was rejected and reverted in `8378d23`, exactly restoring starting source before documentation. Restored code passed **14,157 tests, 88.70% coverage**. See the [full result](../research-support-repair-results.md). Publication and package status are verified separately in `outputs/SUPPORT-REPAIR-PUBLICATION.json`; this pointer is not itself a build claim.
+
+## Preceding query-repair developer phase
+
+The prior authorized query repair is complete as a bounded developer investigation, with the project target **unmet**. [The current record](20261209_query-repair.md) preserves both three-case pilots: 15/15 facts each; 53/54 support, 10 calls, 601,665.955ms for query preservation; 59/59 support, 12 calls, 730,425.158ms for the reverted context candidate. No final comparison or new held-out case followed failed readiness. Retained code passed 14,157 tests with 88.70% coverage and the 200-file package check. The final source/publication pointer is `outputs/QUERY-REPAIR-PUBLICATION.json`, created after documentation commit; do not infer its state here.
 
 ## Preceding completed facet phase
 

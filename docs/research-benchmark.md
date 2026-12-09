@@ -1,5 +1,7 @@
 # Reproducible research comparison
 
+Latest bounded comparison: [support/call repair results](research-support-repair-results.md). All 20 current outputs were retained. Candidate recovery was **39/45** versus original **28/45**, but support **110/113**, callbacks **12/12/10**, follow-ups **3/3/2**, **230.0s** mean and fresh **2/5** failed the locked gates. The stricter new eight-call/one-follow-up gates are specific to that phase; prior eleven-call criteria remain unchanged in their own records. Candidate `bb7a5d0` was reverted in `8378d23`; it is archived, not retained or promoted. Restored code passed 14,157 tests at 88.70% coverage. The benchmark below preserves historical phases and the retained bridge interfaces.
+
 The class fork includes `examples/benchmark_adaptive_research.py` for measuring
 real public retrieval against immutable upstream commit
 `f9dadcaf1797cf5ed38f2c1eb50841f37c2d46c7`. No model downloads are performed.
