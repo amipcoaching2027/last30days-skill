@@ -1,0 +1,1 @@
+Require experimental batch research facts to carry their source applicability and answer the explicit request without filling a target fact count. Facet judgments now explicitly reject missing scope qualifications and distinguish real requested gaps from redundant restatements or optional background, within the existing stages and budgets.
