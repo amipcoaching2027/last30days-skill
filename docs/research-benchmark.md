@@ -26,6 +26,25 @@ See [the latest complete results](research-compact-results.md) and
 [the atomic results](research-atomic-results.md). An interrupted execution and
 one separately frozen infrastructure recovery are preserved; they are not pooled.
 
+The December 8 facet-coverage and retrieval-overlap repair is **pending live
+evaluation**. It keeps individual/model/off/serial defaults unchanged. Its new
+finite contract allows one runtime candidate, three fixed trials of the three
+regression topics in both arms (18 outputs), and one new held-out pair (two
+outputs), for 20 selected outcomes. There are no output-based revisions or
+unplanned reruns. An infrastructure failure is retained and makes the phase
+incomplete rather than automatically starting another phase.
+
+The candidate must recover **15/15 in each trial (45/45 total)**, retain 100%
+supported-assertion precision, use **at most 11 semantic callbacks per regression
+trial**, and recover **5/5** on the new held-out case. Its median of three summed
+regression-controller times must be at most **515,442.487ms**, with at least two
+of the three totals below that threshold. Report every trial total and its range;
+passing this small set does not establish universal accuracy or latency. Freeze
+source, bridge, protocol, helpers, limits and identity mapping before execution;
+freeze all 20 independent scores before joining identities and performance.
+Keep gold, held-out content and the maintainer memory bank outside runtime
+inputs and retrieval. This is a new comparison, preserving every older failure.
+
 Keep that failed recall result separate from the older **12-call budget pilot**:
 its cap stopped a schedule that could require 15 semantic callbacks. The later
 24-call cap fixed that budget constraint; it did not establish preserved recall.
@@ -110,6 +129,33 @@ verdicts. The bridge requires exactly one judgment for every requested claim;
 missing, duplicate, unknown or malformed judgments fail the response without
 triggering individual-call retries.
 
+The facet candidate explicitly adds `--coverage-mode facets` and
+`--retrieval-mode concurrent` to its batch/direct invocation. Both flags default
+to `off` and `serial`; the original arm rejects nondefault experimental settings
+before loading inputs. Facet mode requires batch judgments and requests a separate
+bounded coverage result for every known question in the same semantic callback.
+Coverage validation failure leaves questions unresolved while independently valid
+claim verdicts survive. No new semantic stage is introduced. See the
+[adaptive contract](adaptive-research.md#optional-requested-facet-coverage).
+
+Concurrent retrieval overlaps native subprocesses and hosted web acquisition.
+At most two admitted queries share a `web_search_batch` callback, with code-owned
+query IDs required exactly once in the response. Each query retains its two
+searches, three opened pages, six evidence rows and 4,000-character excerpt
+limits; unused quotas cannot move between IDs. The four-logical-query total,
+native 60-second cap, host 120-second cap and arm deadline remain unchanged.
+Results merge in input order with native evidence first. Page reads remain
+serial. Neither batching nor overlap grants extra source access.
+
+Count `hosted_web_queries` separately from hosted web callbacks: one batched
+callback may serve two logical queries. Attempted and failed work remains counted.
+Per-query acquisition events share `retrieval_batch_id`,
+`hosted_web_callback_id` and timing-scope labels. A `shared_batch` elapsed value
+is replicated across its query records; aggregate the callback once or
+deduplicate by batch ID. Do not sum shared waiting time twice. Report these
+stage measures alongside controller and complete process wall time, which include
+host dispatch, file polling and native-worker cleanup.
+
 | Setting | Shared primary comparison value |
 |---|---|
 | Semantic callback cap | 24 attempts, including failures. |
@@ -118,7 +164,7 @@ triggering individual-call retries.
 | Additional page reads | 6 attempts, at most 15 seconds each, in every arm. |
 | Arm / response / engine-search time limits | 600 / 120 / 60 seconds. |
 | Public source lanes | Reddit, Hacker News, GitHub and explicit keyless web; the same hosted web fallback is available to every arm. |
-| Hosted web access | At most 4 callbacks, each allowing 2 searches and 3 opened pages; counted separately from semantic callbacks. |
+| Hosted web access | At most 4 logical public queries, each allowing 2 searches and 3 opened pages; serial mode uses one callback per query, concurrent mode can batch at most 2 queries per callback. Report queries and callbacks separately. |
 
 Both adaptive modes share those limits and the same source configuration. Batch
 context must fit all included claims and their cited spans in one allowance;

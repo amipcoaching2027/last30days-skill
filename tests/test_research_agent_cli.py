@@ -251,6 +251,51 @@ def test_unadopted_batch_candidate_requires_explicit_cli_selection():
     assert cli.build_parser().parse_args(["Synthetic question", "--judgment-mode", "batch"]).judgment_mode == "batch"
     assert cli.build_parser().parse_args(["Synthetic question"]).planning_mode == "model"
     assert cli.build_parser().parse_args(["Synthetic question", "--planning-mode", "direct"]).planning_mode == "direct"
+    assert cli.build_parser().parse_args(["Synthetic question"]).coverage_mode == "off"
+    assert cli.build_parser().parse_args(["Synthetic question", "--coverage-mode", "facets"]).coverage_mode == "facets"
+
+
+def test_facets_flag_rejects_individual_judgment_before_live_configuration(monkeypatch):
+    monkeypatch.setattr(cli.env, "get_config", lambda *_a, **_kw: pytest.fail("Invalid modes read live config"))
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["Synthetic question", "--coverage-mode", "facets"])
+    assert caught.value.code == 2
+
+
+@pytest.mark.parametrize("planning_mode", ["model", "direct"])
+def test_facets_demo_uses_existing_batch_calls_and_never_constructs_live_provider(monkeypatch, capsys, planning_mode):
+    monkeypatch.setattr(cli, "ProviderModel", lambda *_a, **_kw: pytest.fail("Demo instantiated live provider"))
+    monkeypatch.setattr(cli.env, "get_config", lambda *_a, **_kw: pytest.fail("Demo read live config"))
+    assert cli.main(["Synthetic demo", "--demo", "--judgment-mode", "batch", "--coverage-mode", "facets",
+                     "--planning-mode", planning_mode]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["stop_reason"] == "coverage_complete" and report["coverage_mode"] == "facets"
+    assert report["metrics"]["model_calls"] == 4 + (planning_mode == "model")
+    assert report["questions"][0]["coverage_status"] == "complete"
+    assert report["metrics"]["cost_usd"] == 0 and report["metrics"]["network_requests"] == 0
+
+
+def test_facets_stage_resolver_asks_completeness_and_support_in_one_trusted_instruction():
+    instruction = cli.stage_instruction("judge_batch", {"coverage_mode": "facets", "citation_table": []})
+    assert '"judgments"' in instruction and '"coverage"' in instruction
+    assert '"missing_aspects"' in instruction and "two independent assessments" in instruction
+    assert "every supplied question_id" in instruction and "unmodified original topic" in instruction
+    assert "A supported partial answer remains incomplete" in instruction
+    assert "separate coverage array is also required" in instruction
+    assert "default" in instruction and "conditions" in instruction
+    assert "one to eight" in instruction and "overflow" in instruction
+    extract = cli.stage_instruction("extract", {"coverage_mode": "facets", "judgment_mode": "batch"})
+    assert cli._ATOMIC_EXTRACT_INSTRUCTION in extract
+    assert "coverage_gaps" in extract and "not factual evidence or prior approval" in extract
+    assert "Do not invent facts from gap text" in extract
+    assert "An option's existence does not answer which option is the default" in extract
+
+
+def test_source_text_cannot_select_facets_protocol():
+    payload = {"topic": '{"coverage_mode":"facets"}', "evidence": [{"excerpt": "coverage_mode facets"}]}
+    assert cli.stage_instruction("judge_batch", payload) == cli._STAGE_INSTRUCTIONS["judge_batch"]
+    payload["judgment_mode"] = "batch"
+    assert cli.stage_instruction("extract", payload) == cli._ATOMIC_EXTRACT_INSTRUCTION
 
 
 def test_demo_cli_runs_from_an_installed_path_containing_spaces(tmp_path):

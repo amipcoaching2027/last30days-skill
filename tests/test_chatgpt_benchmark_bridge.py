@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import time
+from threading import Event
 from copy import deepcopy
 from pathlib import Path
 
@@ -123,7 +124,124 @@ def test_cli_judgment_mode_and_page_read_limits():
     custom = bridge.build_parser().parse_args(_cli_args() + ["--judgment-mode", "individual", "--max-page-reads", "0"])
     assert (custom.judgment_mode, custom.max_page_reads) == ("individual", 0)
     assert defaults.planning_mode == "model"
+    assert (defaults.coverage_mode, defaults.retrieval_mode) == ("off", "serial")
     assert bridge.build_parser().parse_args(_cli_args() + ["--planning-mode", "direct"]).planning_mode == "direct"
+
+
+@pytest.mark.parametrize("flags", [
+    ["--arm", "original", "--coverage-mode", "facets"],
+    ["--arm", "original", "--retrieval-mode", "concurrent"],
+    ["--coverage-mode", "facets", "--judgment-mode", "individual"],
+])
+def test_experimental_modes_reject_incompatible_runs_before_reading_inputs(flags, monkeypatch):
+    monkeypatch.setattr(bridge.ACQUISITION, "load_cases", lambda _p: pytest.fail("Read inputs before rejecting modes"))
+    with pytest.raises(ValueError):
+        bridge.run(bridge.build_parser().parse_args(_cli_args() + flags))
+
+
+def _coverage_payload_response():
+    payload = {"coverage_mode": "facets", "claims": [{"claim_id": "C0001"}],
+               "questions": [{"question_id": "Q1"}, {"question_id": "Q2"}]}
+    response = {"judgments": [{"claim_id": "C0001", "verdict": "supported", "reason": "Source supports claim"}],
+                "coverage": [{"question_id": "Q1", "status": "complete", "missing_aspects": [], "reason": "All requested facets addressed"},
+                             {"question_id": "Q2", "status": "incomplete", "missing_aspects": ["Requested configuration default"], "reason": "Default not stated"}]}
+    return payload, response
+
+
+def test_facets_coverage_is_required_and_legacy_schema_remains_exact():
+    payload, response = _coverage_payload_response()
+    assert bridge.validate_response("judge_batch", response, payload) is response
+    with pytest.raises(ValueError):
+        bridge.validate_response("judge_batch", {"judgments": response["judgments"]}, payload)
+    with pytest.raises(ValueError):
+        bridge.validate_response("judge_batch", response, {"claims": payload["claims"]})
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "unknown", "complete_gap", "empty_gap", "untyped", "extra", "oversize"])
+def test_facets_coverage_rejects_missing_ids_and_inconsistent_status(change):
+    payload, response = _coverage_payload_response()
+    rows = response["coverage"]
+    if change == "missing":
+        rows.pop()
+    elif change == "duplicate":
+        rows[1]["question_id"] = "Q1"
+    elif change == "unknown":
+        rows[1]["question_id"] = "Q3"
+    elif change == "complete_gap":
+        rows[0]["missing_aspects"] = ["Unexpected gap"]
+    elif change == "empty_gap":
+        rows[1]["missing_aspects"] = []
+    elif change == "untyped":
+        rows[1]["status"] = ["incomplete"]
+    elif change == "extra":
+        rows[1]["confidence"] = 1
+    else:
+        rows[1]["missing_aspects"] = ["x" * 501]
+    with pytest.raises(ValueError):
+        bridge.validate_response("judge_batch", response, payload)
+
+
+@pytest.mark.parametrize("coverage", ["missing", None, {}, [],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": ["Contradictory gap"], "reason": "Invalid complete result"}],
+    [{"question_id": "Q999", "status": "complete", "missing_aspects": [], "reason": "Unknown question"}],
+])
+def test_file_bridge_preserves_independent_verdicts_but_controller_rejects_bad_coverage(tmp_path, coverage):
+    source = packet()
+    def deliver(_seconds):
+        request = next(path for path in tmp_path.glob("*.request.json")
+                       if not Path(json.loads(path.read_text())["response_file"]).exists())
+        value = json.loads(request.read_text())
+        payload = value["payload"]
+        if value["stage"] == "extract":
+            row = payload["evidence"][0]
+            response = {"claims": [{"question_id": "Q1", "text": "The synthetic experiment reduced latency.",
+                "citations": [{"evidence_id": row["evidence_id"], "quote": row["excerpt"]}]}], "follow_up_queries": []}
+        else:
+            assert value["stage"] == "judge_batch"
+            response = {"judgments": [{"claim_id": row["claim_id"], "verdict": "supported", "reason": "The quote supports this independent fact"}
+                                     for row in payload["claims"]]}
+            if coverage != "missing":
+                response["coverage"] = coverage
+        bridge.ACQUISITION._write_json(Path(value["response_file"]), response)
+    model = bridge.FileModelBridge(tmp_path, {"extract": "Extract cited facts", "judge_batch": "Judge facts and coverage"},
+        deadline=time.monotonic()+10, max_model_calls=2, sleeper=deliver)
+    report = ResearchController(lambda *_a, **_kw: deepcopy(source), model,
+        judgment_mode="batch", planning_mode="direct", coverage_mode="facets",
+        limits=ResearchLimits(max_rounds=1, max_model_calls=2, max_documents=0)).run("Investigate the synthetic experiment and identify whether accuracy was measured.")
+    assert report["claims"][0]["verdict"] == "supported"
+    assert report["stop_reason"] != "coverage_complete"
+    assert report["questions"][0]["coverage_validation"] == "invalid"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert any(event["status"] == "invalid_coverage" for event in report["history"][0]["model_events"])
+    assert len(model.events) == report["metrics"]["model_calls"] == 2
+    assert model.events[-1]["status"] == "ok"
+    assert model.events[-1]["coverage_validation"] == "invalid"
+    assert model.events[-1]["response_validation"] == "partial"
+    assert model.measurements()["hosted_coverage_validation_failures"] == 1
+
+
+@pytest.mark.parametrize("claim_error", ["unknown_id", "missing_claim", "bad_verdict", "extra_field"])
+def test_bad_coverage_does_not_bypass_strict_claim_or_response_fields(tmp_path, claim_error):
+    payload, response = _coverage_payload_response()
+    response.pop("coverage")
+    if claim_error == "unknown_id":
+        response["judgments"][0]["claim_id"] = "C9999"
+    elif claim_error == "missing_claim":
+        response["judgments"] = []
+    elif claim_error == "bad_verdict":
+        response["judgments"][0]["verdict"] = "verified"
+    else:
+        response["approved"] = True
+    def deliver(_seconds):
+        bridge.ACQUISITION._write_json(tmp_path / "0001.judge_batch.response.json", response)
+    model = bridge.FileModelBridge(tmp_path, {"judge_batch": "Judge facts and coverage"},
+        deadline=time.monotonic()+5, sleeper=deliver)
+    with pytest.raises(ValueError):
+        model("judge_batch", payload, timeout_s=1)
+    assert model.events[0]["status"] == "error"
+    assert "response_validation" not in model.events[0]
+    assert model.measurements()["hosted_coverage_validation_failures"] == 0
+    assert model.measurements()["hosted_model_callbacks_attempted"] == 1
 
 
 @pytest.mark.parametrize("limit", ["-1", "7", "1.5"])
@@ -299,7 +417,8 @@ def test_file_callback_batch_schema_uses_request_claim_ids(tmp_path):
 
 @pytest.mark.parametrize("mode", ["batch", "individual"])
 @pytest.mark.parametrize("planning_mode", ["model", "direct"])
-def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monkeypatch, mode, planning_mode):
+@pytest.mark.parametrize("experimental", [False, True])
+def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monkeypatch, mode, planning_mode, experimental):
     from types import SimpleNamespace
     import lib.research_controller as core
     observed = {}
@@ -319,6 +438,8 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
         events = []
         def __init__(self, *_args, **_kwargs):
             pass
+        def search_many(self, *_args, **_kwargs):
+            pytest.fail("Fixture controller must not run retrieval")
     def forbidden_reader(*_args, **_kwargs):
         pytest.fail("Zero page budget initialized live reader")
     runtime = SimpleNamespace(_STAGE_INSTRUCTIONS={"judge_batch": "Batch judgments"}, KeylessPageReader=forbidden_reader,
@@ -330,8 +451,11 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
     monkeypatch.setattr(bridge, "SearchRecorder", Search)
     monkeypatch.setattr(core, "ResearchController", Controller)
     monkeypatch.setattr(core, "render_markdown", lambda _r: "Fixture")
+    extra = (["--retrieval-mode", "concurrent"] if experimental else [])
+    if experimental and mode == "batch":
+        extra += ["--coverage-mode", "facets"]
     args = bridge.build_parser().parse_args(_cli_args() + ["--output-dir", str(tmp_path / "result"),
-        "--judgment-mode", mode, "--planning-mode", planning_mode, "--max-page-reads", "0", "--max-model-calls", "12"])
+        "--judgment-mode", mode, "--planning-mode", planning_mode, "--max-page-reads", "0", "--max-model-calls", "12"] + extra)
     report = bridge.run(args)
     assert observed["judgment_mode"] == mode
     if planning_mode == "direct":
@@ -339,6 +463,10 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
     else:
         assert "planning_mode" not in observed  # Old pinned model-planning constructors remain compatible.
     assert observed["limits"].max_documents == 0
+    assert ("search_many" in observed) is experimental
+    assert ("coverage_mode" in observed) is (experimental and mode == "batch")
+    assert report["benchmark_protocol"]["retrieval_mode"] == report["metrics"]["retrieval_mode"] == args.retrieval_mode
+    assert report["benchmark_protocol"]["coverage_mode"] == report["metrics"]["coverage_mode"] == args.coverage_mode
     assert observed["limits"].max_model_calls == observed["bridge_model_limit"] == 12
     assert report["benchmark_protocol"]["judgment_mode"] == report["metrics"]["judgment_mode"] == mode
     assert report["benchmark_protocol"]["page_reads"] == report["metrics"]["page_read_limit"] == 0
@@ -374,6 +502,193 @@ def test_hosted_web_packet_rejects_private_urls_and_does_not_infer_dates():
     assert result["evidence"][0]["published_at"] is None
     assert result["evidence"][0]["text_basis"] == "hosted_web_observation"
     evidence_audit._evidence_index(result)
+
+
+def _web_batch_payload(count=2):
+    return {"queries": [{"query_id": f"QRY{i+1:04d}", "query": f"Public query {i+1}"} for i in range(count)]}
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "unknown", "oversize", "extra"])
+def test_web_batch_validates_exact_membership_and_each_query_evidence_cap(change):
+    payload = _web_batch_payload()
+    response = {"results": [{"query_id": "QRY0002", "evidence": []}, {"query_id": "QRY0001", "evidence": []}]}
+    assert bridge.validate_response("web_search_batch", response, payload) is response
+    if change == "missing":
+        response["results"].pop()
+    elif change == "duplicate":
+        response["results"][1]["query_id"] = "QRY0002"
+    elif change == "unknown":
+        response["results"][1]["query_id"] = "QRY0003"
+    elif change == "oversize":
+        response["results"][0]["evidence"] = [{"url": "https://example.org", "title": "Fixture", "excerpt": "Observed", "published_at": None}] * 7
+    else:
+        response["results"][0]["query"] = "Unrequested field"
+    with pytest.raises(ValueError):
+        bridge.validate_response("web_search_batch", response, payload)
+
+
+def test_web_batch_counts_logical_queries_and_failed_waits_against_same_four_query_budget(tmp_path):
+    now = [0.0]
+    def deliver(seconds):
+        now[0] += seconds
+        request = next(path for path in tmp_path.glob("*.request.json")
+                       if not Path(json.loads(path.read_text())["response_file"]).exists())
+        value = json.loads(request.read_text())
+        assert "two searches, three opened pages, six evidence rows" in value["trusted_instruction"]
+        bridge.ACQUISITION._write_json(Path(value["response_file"]),
+            {"results": [{"query_id": row["query_id"], "evidence": []} for row in value["payload"]["queries"]]})
+    model = bridge.FileModelBridge(tmp_path, {}, deadline=10, clock=lambda: now[0], sleeper=deliver)
+    model("web_search_batch", _web_batch_payload(2), timeout_s=1)
+    model("web_search_batch", _web_batch_payload(1), timeout_s=1)
+    model.sleeper = lambda seconds: now.__setitem__(0, now[0] + seconds)
+    with pytest.raises(TimeoutError):
+        model("web_search", {"query": "Final query"}, timeout_s=.2)
+    with pytest.raises(RuntimeError, match="budget exhausted"):
+        model("web_search_batch", _web_batch_payload(1), timeout_s=1)
+    measured = model.measurements()
+    assert measured["hosted_web_callbacks_attempted"] == 3
+    assert measured["hosted_web_queries_attempted"] == 4
+    assert measured["hosted_web_queries_succeeded"] == 3
+    assert measured["hosted_model_callbacks_attempted"] == 0
+    assert model.events[2]["status"] == "error" and model.events[2]["elapsed_ms"] >= 200
+    assert len(list(tmp_path.glob("*.request.json"))) == 3
+
+
+def _search_recorder(tmp_path, model, mode="concurrent", host_web=True):
+    return bridge.SearchRecorder(None, evidence_audit, None, _public_url, scripts=tmp_path,
+        manifest={"as_of": "2026-12-06", "days": 30, "sources": ["web"]}, case_id="FIXTURE",
+        destination=tmp_path / "retrieval", deadline=time.monotonic()+10,
+        model_bridge=model, host_web=host_web, retrieval_mode=mode)
+
+
+def test_concurrent_retrieval_overlaps_all_native_queries_and_hosted_work_with_stable_packet_order(tmp_path, monkeypatch):
+    started = {query: Event() for query in ("Public alpha", "Public beta")}
+    hosted_started = Event()
+    calls = []
+    def native(*_a, case, manifest, destination, **_kw):
+        query = case["topic"]
+        started[query].set()
+        assert hosted_started.wait(2), "Hosted work did not overlap native acquisition"
+        assert all(event.wait(2) for event in started.values()), "Native queries did not overlap"
+        assert 0 < manifest["max_seconds_per_arm"] <= 60
+        value = packet(f"Native {query}", urls=[f"https://example.org/native-{query.split()[-1]}"])
+        bridge.ACQUISITION._write_json(destination / "evidence-packet.json", value)
+        return {"status": "ok", "search_query": query, "elapsed_ms": 2, "retrieval_calls_attempted": 1, "retrieval_calls_succeeded": 1}
+    def hosted(stage, payload, **_kw):
+        calls.append((stage, payload))
+        hosted_started.set()
+        assert all(event.wait(2) for event in started.values())
+        assert (payload["max_queries_total"], payload["max_opened_pages_total"], payload["max_evidence_rows_total"]) == (4, 6, 12)
+        return {"results": [{"query_id": row["query_id"], "evidence": [{
+            "url": f"https://example.org/hosted-{row['query_id']}", "title": "Observed",
+            "excerpt": f"Hosted {row['query']}", "published_at": None}]} for row in reversed(payload["queries"])]}
+    monkeypatch.setattr(bridge.ACQUISITION, "run_retrieval_arm", native)
+    recorder = _search_recorder(tmp_path, hosted)
+    results = recorder.search_many(list(started), timeout_s=5)
+    assert len(calls) == 1 and calls[0][0] == "web_search_batch"
+    for result, query in zip(results, started):
+        assert [row["excerpt"] for row in result["evidence"]] == [f"Native {query}", f"Hosted {query}"]
+        assert [row["evidence_id"] for row in result["evidence"]] == ["E0001", "E0002"]
+        evidence_audit._evidence_index(result)
+    assert [event["search_query"] for event in recorder.events] == list(started)
+    assert all(event["hosted_web_elapsed_scope"] == "shared_batch" for event in recorder.events)
+    assert sum(event["retrieval_calls_attempted"] for event in recorder.events) == 2
+    assert all(event["combined_search_elapsed_ms"] >= event["hosted_web_elapsed_ms"] for event in recorder.events)
+
+
+@pytest.mark.parametrize("native_fails,hosted_fails", [(True, False), (False, True), (True, True)])
+def test_concurrent_retrieval_preserves_failure_attempts_and_available_evidence(tmp_path, monkeypatch, native_fails, hosted_fails):
+    native_finished = Event()
+    def native(*_a, case, destination, **_kw):
+        try:
+            if native_fails:
+                raise RuntimeError("DUMMY_PRIVATE_DIAGNOSTIC")
+            bridge.ACQUISITION._write_json(destination / "evidence-packet.json", packet("Native evidence"))
+            return {"status": "ok", "search_query": case["topic"], "elapsed_ms": 0}
+        finally:
+            native_finished.set()
+    def hosted(*_a, **_kw):
+        if hosted_fails:
+            raise TimeoutError("DUMMY_PRIVATE_DIAGNOSTIC")
+        return {"evidence": [{"url": "https://example.org/hosted", "title": "Observed", "excerpt": "Hosted evidence", "published_at": None}]}
+    monkeypatch.setattr(bridge.ACQUISITION, "run_retrieval_arm", native)
+    recorder = _search_recorder(tmp_path, hosted)
+    result = recorder("Public query", timeout_s=5)
+    assert native_finished.is_set()
+    assert len(result["evidence"]) == int(not native_fails) + int(not hosted_fails)
+    event = recorder.events[0]
+    assert (event["status"] == "error") is native_fails
+    assert ("hosted_web_error_type" in event) is hosted_fails
+    assert event["elapsed_ms"] >= 0 and event["hosted_web_elapsed_ms"] >= 0
+    assert event["combined_search_elapsed_ms"] >= max(event["elapsed_ms"], event["hosted_web_elapsed_ms"])
+    assert "DUMMY_PRIVATE_DIAGNOSTIC" not in json.dumps(event)
+
+
+def test_concurrent_search_reserves_every_query_and_rejects_over_budget_before_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(bridge.ACQUISITION, "run_retrieval_arm", lambda *_a, **_kw: {"status": "error", "search_query": "Public", "elapsed_ms": 0})
+    recorder = _search_recorder(tmp_path, None, host_web=False)
+    recorder.search_many(["Public one", "Public two"], timeout_s=5)
+    recorder.search_many(["Public three"], timeout_s=5)
+    with pytest.raises(TimeoutError, match="budget exhausted"):
+        recorder.search_many(["Public four", "Public five"], timeout_s=5)
+    assert len(recorder.events) == 3
+
+
+def test_batch_query_count_cannot_exceed_documented_two_query_callback_limit(tmp_path):
+    recorder = _search_recorder(tmp_path, lambda *_a, **_kw: pytest.fail("Oversized batch dispatched"))
+    with pytest.raises(ValueError):
+        recorder.search_many(["Public one", "Public two", "Public three"], timeout_s=5)
+    assert recorder.events == []
+    model = bridge.FileModelBridge(tmp_path / "inbox", {}, deadline=time.monotonic()+10)
+    with pytest.raises(ValueError):
+        model("web_search_batch", _web_batch_payload(3), timeout_s=5)
+    assert model.events == []
+    assert not list((tmp_path / "inbox").glob("*.request.json"))
+
+
+def test_concurrent_search_respects_supplied_timeout_without_lowering_hosted_cap(tmp_path, monkeypatch):
+    limits = []
+    def native(*_a, manifest, case, **_kw):
+        limits.append(("native", manifest["max_seconds_per_arm"]))
+        return {"status": "error", "search_query": case["topic"], "elapsed_ms": 0}
+    def hosted(_stage, _payload, *, timeout_s):
+        limits.append(("hosted", timeout_s))
+        return {"evidence": []}
+    monkeypatch.setattr(bridge.ACQUISITION, "run_retrieval_arm", native)
+    recorder = _search_recorder(tmp_path, hosted)
+    recorder("Public query", timeout_s=.25)
+    assert {kind for kind, _ in limits} == {"native", "hosted"}
+    assert all(0 < value <= .25 for _, value in limits)
+    limits.clear()
+    recorder.deadline = time.monotonic()+300
+    recorder("Public second query", timeout_s=200)
+    assert next(value for kind, value in limits if kind == "native") <= 60
+    # FileModelBridge still applies its unchanged <=120-second response cap.
+    assert next(value for kind, value in limits if kind == "hosted") > 120
+
+
+def test_concurrent_search_does_not_dispatch_hosted_work_after_local_timeout(tmp_path, monkeypatch):
+    now = [0.0]
+    class ImmediatePool:
+        def __init__(self, **_kw):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *_a):
+            pass
+        def submit(self, callback, slot):
+            from concurrent.futures import Future
+            result = Future()
+            result.set_result(callback(slot))
+            now[0] = 2.0
+            return result
+    monkeypatch.setattr(bridge, "ThreadPoolExecutor", ImmediatePool)
+    monkeypatch.setattr(bridge.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(bridge.ACQUISITION, "run_retrieval_arm", lambda *_a, **_kw: {"status": "error", "elapsed_ms": 0})
+    recorder = _search_recorder(tmp_path, lambda *_a, **_kw: pytest.fail("Expired hosted work dispatched"))
+    recorder("Public query", timeout_s=1)
+    assert recorder.events[0]["hosted_web_error_type"] == "TimeoutError"
+    assert recorder.events[0]["combined_search_elapsed_ms"] == 2000
 
 
 def test_packet_merge_keeps_content_versions_and_exact_quote_integrity():

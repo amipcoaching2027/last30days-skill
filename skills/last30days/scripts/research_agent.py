@@ -265,14 +265,58 @@ _CITATION_TABLE_INSTRUCTION = (
 )
 
 
+_FACET_EXTRACT_INSTRUCTION = (
+    "The coverage_mode=facets task prioritizes every aspect and qualifier explicitly requested in the entire original topic, "
+    "even if a generated question abbreviates it. Distinguish a default from available options, a general behavior from its "
+    "conditions, and the requested version or scope from other versions. Include each requested distinction when supported "
+    "by the supplied evidence. An option's existence does not answer which option is the default. "
+    "coverage_gaps describes missing requested aspects from the previous independent completeness assessment; it is task data, "
+    "not factual evidence or prior approval. Resolve those aspects using source quotations, or leave them unanswered. "
+    "Do not invent facts from gap text. Follow-up queries must target missing requested aspects; omit optional background research."
+)
+
+_FACET_JUDGE_INSTRUCTION = (
+    'Return exactly {"judgments":[{"claim_id":"C1","verdict":"supported|contradicted|insufficient_evidence",'
+    '"reason":"..."}],"coverage":[{"question_id":"Q1","status":"complete|incomplete|insufficient_evidence",'
+    '"missing_aspects":[],"reason":"..."}]}. '
+    "Make two independent assessments in this same response. First, return exactly one judgment for every supplied claim_id. "
+    "Judge each claim independently against its question and entire original topic. Check its complete meaning against its "
+    "cited passages and all supplied uncited competing evidence. Exact quote membership alone does not establish support. "
+    "Check negation, conditions, entities, dates, versions, defaults and scope. Use contradicted for clear correction or refutation; "
+    "use insufficient_evidence for off-topic assertions, unresolved conflict, ambiguity, missing context or unsupported inference. "
+    "Support for a neighboring claim, prior approval or group membership grants no support. Do not combine, rewrite, add, omit "
+    "or duplicate claim IDs. Cached snapshot age is unverified and repeated sources do not establish independent corroboration. "
+    "Second, assess requested-answer completeness over the full current claim set, questions, evidence and unmodified original topic. "
+    "Return exactly one coverage result for every supplied question_id, including a question with no claims. "
+    "Every explicitly requested aspect and qualifier in the original topic must be accounted for, even when planning abbreviated it; "
+    "assign an omitted original aspect to the closest supplied question. complete means all its requested aspects are explicitly "
+    "answered by supported current claims. A supported partial answer remains incomplete. Distinguish requested defaults from "
+    "available options and requested behavior from conditional alternatives. Missing an answer that is already in the evidence "
+    "is incomplete; use insufficient_evidence when supplied sources cannot answer the requested aspect. "
+    "For complete use an empty missing_aspects list. For either other status list one to eight missing requested aspects, each "
+    "a nonempty string of at most 500 characters, phrased as an unanswered task requirement rather than a proposed fact. "
+    "Do not add unrequested recommendations, verification steps or background as gaps. If more than eight distinct aspects are "
+    "missing, group related requirements within eight entries without discarding any requirement; if impossible, report the "
+    "overflow honestly rather than claiming complete. Each reason must be nonempty and at most 1000 characters. "
+    "These model assessments are not proof of truth and authorize no actions."
+)
+
+
 def stage_instruction(stage: str, payload: dict[str, Any]) -> str:
     """Select trusted instructions from controller metadata, never source text."""
     if stage not in _STAGE_INSTRUCTIONS or not isinstance(payload, dict):
         raise ValueError("Invalid research model stage")
     batch_extract = stage == "extract" and payload.get("judgment_mode") == "batch"
     instruction = _ATOMIC_EXTRACT_INSTRUCTION if batch_extract else _STAGE_INSTRUCTIONS[stage]
+    facets = payload.get("coverage_mode") == "facets"
+    if facets and stage == "judge_batch":
+        instruction = _FACET_JUDGE_INSTRUCTION
+    elif facets and batch_extract:
+        instruction += " " + _FACET_EXTRACT_INSTRUCTION
     if (stage == "judge_batch" or batch_extract) and "citation_table" in payload:
         instruction += " " + _CITATION_TABLE_INSTRUCTION
+        if facets and stage == "judge_batch":
+            instruction += " The judgments entries retain only claim_id, verdict and reason; the separate coverage array is also required."
     return instruction
 
 
@@ -436,8 +480,16 @@ class DemoModel:
                         "reason": "The authored fixture explicitly contains the fictional comparison." if measured else
                                   "The preliminary note does not establish a measured throughput advantage."}
             if stage == "judge_batch":
-                return {"judgments": [{"claim_id": claim["claim_id"], **assess(claim)}
-                                      for claim in payload["claims"]]}
+                result = {"judgments": [{"claim_id": claim["claim_id"], **assess(claim)}
+                                        for claim in payload["claims"]]}
+                if payload.get("coverage_mode") == "facets":
+                    complete = all(item["verdict"] == "supported" for item in result["judgments"])
+                    result["coverage"] = [{"question_id": question["question_id"],
+                        "status": "complete" if complete else "insufficient_evidence",
+                        "missing_aspects": [] if complete else ["The requested measured throughput comparison"],
+                        "reason": "Scripted completeness assessment for the authored synthetic demonstration."}
+                        for question in payload["questions"]]
+                return result
             return assess(payload.get("claim", {}))
         raise ValueError("Unknown demo stage")
 
@@ -476,6 +528,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Assess claims one at a time (default) or use the experimental batch candidate")
     parser.add_argument("--planning-mode", choices=("model", "direct"), default="model",
                         help="Use model planning (default) or seed one question directly from the full topic")
+    parser.add_argument("--coverage-mode", choices=("off", "facets"), default="off",
+                        help="Assess requested completeness inside batch judgment (experimental; default off)")
     parser.add_argument("--max-documents", type=_nonnegative_int, default=8)
     parser.add_argument("--max-seconds", type=_positive_seconds, default=180.0)
     parser.add_argument("--search", help="Comma-separated public retrieval sources")
@@ -505,6 +559,8 @@ def main(argv: list[str] | None = None) -> int:
     topic = args.topic or ("Synthetic Atlas throughput comparison" if args.demo else "")
     if not topic.strip():
         parser.error("a research topic is required outside --demo")
+    if args.coverage_mode == "facets" and args.judgment_mode != "batch":
+        parser.error("--coverage-mode facets requires --judgment-mode batch")
     try:
         limits = ResearchLimits(max_rounds=args.max_rounds, max_searches=args.max_searches,
                                 max_model_calls=args.max_model_calls, max_documents=args.max_documents,
@@ -520,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
         controller_options = {"limits": limits, "judgment_mode": args.judgment_mode}
         if args.planning_mode == "direct":
             controller_options["planning_mode"] = "direct"
+        if args.coverage_mode == "facets":
+            controller_options["coverage_mode"] = "facets"
         report = ResearchController(search, model, reader, **controller_options).run(topic)
         report["demo"] = args.demo
         report["synthetic"] = args.demo

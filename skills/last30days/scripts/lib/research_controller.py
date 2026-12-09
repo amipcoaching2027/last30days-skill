@@ -23,6 +23,7 @@ import evidence_audit
 Verdict = Literal["supported", "contradicted", "insufficient_evidence"]
 _VERDICTS = frozenset(("supported", "contradicted", "insufficient_evidence"))
 _FACTS_PER_GROUP = 6
+_COVERAGE_STATUSES = frozenset(("complete", "incomplete", "insufficient_evidence"))
 
 
 @dataclass(frozen=True)
@@ -158,17 +159,26 @@ def _intern_citation_payload(payload: dict, field: str) -> dict:
 class ResearchController:
     def __init__(self, search: Callable, model: Callable, reader: Callable | None = None,
                  *, limits: ResearchLimits | None = None, clock: Callable = time.monotonic,
-                 judgment_mode: str = "individual", planning_mode: str = "model"):
+                 judgment_mode: str = "individual", planning_mode: str = "model",
+                 coverage_mode: str = "off", search_many: Callable | None = None):
         if not callable(search) or not callable(model) or (reader is not None and not callable(reader)):
             raise TypeError("search, model and optional reader must be callable")
         if judgment_mode not in ("batch", "individual"):
             raise ValueError("judgment_mode must be batch or individual")
         if planning_mode not in ("model", "direct"):
             raise ValueError("planning_mode must be model or direct")
+        if coverage_mode not in ("off", "facets"):
+            raise ValueError("coverage_mode must be off or facets")
+        if coverage_mode == "facets" and judgment_mode != "batch":
+            raise ValueError("coverage_mode facets requires judgment_mode batch")
+        if search_many is not None and not callable(search_many):
+            raise TypeError("optional search_many must be callable")
         self.search, self.model, self.reader = search, model, reader
+        self.search_many = search_many
         self.limits, self.clock = limits or ResearchLimits(), clock
         self.judgment_mode = judgment_mode
         self.planning_mode = planning_mode
+        self.coverage_mode = coverage_mode
 
     def _remaining(self) -> float:
         return max(0.0, self._deadline - self.clock())
@@ -561,12 +571,16 @@ class ResearchController:
         cited_ids = {citation["evidence_id"] for claim in claims for citation in claim["citations"]}
         question_ids = {claim["question_id"] for claim in claims}
         rows = sorted(index.values(), key=lambda row: row["evidence_id"] not in cited_ids)
-        response = self._model("judge_batch", {"topic": self._topic,
+        payload = {"topic": self._topic,
             "questions": [{key: question[key] for key in ("question_id", "question", "query")}
-                          for question in self._questions if question["question_id"] in question_ids],
+                          for question in self._questions
+                          if self.coverage_mode == "facets" or question["question_id"] in question_ids],
             "claims": [{key: claim[key] for key in ("claim_id", "question_id", "text", "citations")}
                        for claim in claims],
-            "evidence": self._evidence_view(rows)}, events)
+            "evidence": self._evidence_view(rows)}
+        if self.coverage_mode == "facets":
+            payload["coverage_mode"] = "facets"
+        response = self._model("judge_batch", payload, events)
         if response is None:
             return
         judgments = response.get("judgments")
@@ -596,6 +610,53 @@ class ResearchController:
         if len(validated) != len(claims):
             events.append({"stage": "judge_batch", "status": "missing_judgments",
                            "missing_count": len(claims) - len(validated)})
+        if self.coverage_mode == "facets":
+            # Independent claim verdicts survive a malformed completeness result.
+            # The latter is never allowed to approve a claim or repair attribution.
+            self._accept_coverage(response.get("coverage"), events)
+
+    def _accept_coverage(self, raw: Any, events: list) -> None:
+        """Require a complete, bounded typed result; never silently truncate gaps."""
+        known = {question["question_id"] for question in self._questions}
+        validated = {}
+        if isinstance(raw, list) and len(raw) == len(known):
+            for item in raw:
+                if (not isinstance(item, dict)
+                        or set(item) != {"question_id", "status", "missing_aspects", "reason"}
+                        or not isinstance(item["question_id"], str)
+                        or item["question_id"] not in known or item["question_id"] in validated
+                        or not isinstance(item["status"], str) or item["status"] not in _COVERAGE_STATUSES
+                        or not isinstance(item["reason"], str) or not item["reason"].strip()
+                        or len(item["reason"]) > 1000
+                        or not isinstance(item["missing_aspects"], list)
+                        or len(item["missing_aspects"]) > 8
+                        or any(not isinstance(aspect, str) or not aspect.strip() or len(aspect) > 500
+                               for aspect in item["missing_aspects"])
+                        or (item["status"] == "complete") != (not item["missing_aspects"])):
+                    break
+                validated[item["question_id"]] = {
+                    "question_id": item["question_id"], "status": item["status"],
+                    "missing_aspects": [aspect.strip() for aspect in item["missing_aspects"]],
+                    "reason": item["reason"].strip()}
+            else:
+                if set(validated) == known:
+                    self._coverage_assessments = validated
+                    self._coverage_validation = "valid"
+                    return
+        self._coverage_validation = "invalid"
+        self._coverage_error = (
+            "Completeness gap overflow: more than eight missing requested aspects; the question remains unresolved."
+            if isinstance(raw, list) and any(isinstance(item, dict)
+                and isinstance(item.get("missing_aspects"), list) and len(item["missing_aspects"]) > 8 for item in raw)
+            else "Completeness results must cover every question exactly once within the typed limits; malformed coverage remains unresolved.")
+        events.append({"stage": "judge_batch", "status": "invalid_coverage",
+                       "reason": self._coverage_error})
+
+    def _coverage_gaps(self) -> list[dict]:
+        """Missing requested aspects are task requirements, never factual claims."""
+        return [{key: assessment[key] for key in ("question_id", "missing_aspects", "reason")}
+                for assessment in self._coverage_assessments.values()
+                if assessment["status"] != "complete"]
 
     def _coverage(self) -> list[str]:
         unresolved = []
@@ -604,10 +665,17 @@ class ResearchController:
             claims = [claim for claim in self._current_claims if claim["question_id"] == question["question_id"]]
             supported = [claim["claim_id"] for claim in claims if claim["verdict"] == "supported" and claim["structural_status"] == "valid"]
             pending = [claim["claim_id"] for claim in claims if claim["claim_id"] not in supported]
-            question.update(status="resolved" if supported and not pending and not gaps and question["question_id"] not in self._invalid_claim_questions else "unresolved",
+            assessment = self._coverage_assessments.get(question["question_id"])
+            complete = self.coverage_mode == "off" or (assessment is not None and assessment["status"] == "complete")
+            question.update(status="resolved" if supported and not pending and not gaps and complete and question["question_id"] not in self._invalid_claim_questions else "unresolved",
                             supported_claim_ids=supported, unresolved_claim_ids=pending,
                             extraction_validation_failed=question["question_id"] in self._invalid_claim_questions,
                             extraction_gap_reasons=gaps)
+            if self.coverage_mode == "facets":
+                question.update(coverage_status=assessment["status"] if assessment else "unassessed",
+                                coverage_validation=self._coverage_validation,
+                                missing_aspects=list(assessment["missing_aspects"]) if assessment else [],
+                                coverage_reason=assessment["reason"] if assessment else self._coverage_error)
             if question["status"] == "unresolved":
                 unresolved.append(question["question_id"])
         return unresolved
@@ -644,7 +712,9 @@ class ResearchController:
             if any(task["question_id"] == qid for task in tasks):
                 continue
             question = by_id[qid]
-            query = f"{question['query']} {('primary source evidence', 'independent evidence verification', 'contradictory evidence')[min(round_number - 1, 2)]}"[:1000]
+            qualifier = ('primary source evidence', 'independent evidence verification', 'contradictory evidence')[min(round_number - 1, 2)]
+            query = (f"{qualifier} {question['query']}" if self.coverage_mode == "facets"
+                     else f"{question['query']} {qualifier}")[:1000]
             key = _query_key(query)
             if key not in self._searched and key not in keys:
                 tasks.append({"question_id": qid, "query": query,
@@ -652,10 +722,67 @@ class ResearchController:
                 keys.add(key)
         return tasks[:self.limits.max_questions]
 
+    def _facet_followups(self) -> list[dict]:
+        by_id = {question["question_id"]: question for question in self._questions}
+        # Put the missing aspect first: a long retrieval seed must not truncate
+        # away the very requirement that made the original answer incomplete.
+        return [{"question_id": gap["question_id"],
+                 "query": f"{aspect} {by_id[gap['question_id']]['query']}"[:1000],
+                 "reason": gap["reason"]}
+                for gap in self._coverage_gaps() for aspect in gap["missing_aspects"]]
+
+    def _search_round(self, tasks: list[dict], unresolved: list[str], entry: dict) -> None:
+        """Optional batching changes callback count, never logical search budgets."""
+        admitted = []
+        for task in tasks:
+            if task["question_id"] not in unresolved:
+                continue
+            key = _query_key(task["query"])
+            if key in self._searched:
+                continue
+            if not self._budget("max_searches", self._metrics["search_calls"], self.limits.max_searches):
+                break
+            self._searched.add(key)
+            self._metrics["search_calls"] += 1
+            event = {**task, "status": "ok"}
+            entry["searches"].append(event)
+            if self.search_many is not None:
+                admitted.append(event)
+                continue
+            try:
+                packet = self.search(task["query"], timeout_s=self._remaining())
+                self._collect(packet, event, entry["document_reads"])
+            except Exception as exc:
+                self._metrics["search_failures"] += 1
+                event.update(status="error", error_type=type(exc).__name__)
+        if not admitted:
+            return
+        try:
+            if self._remaining() <= 0:
+                raise TimeoutError("Search deadline exhausted")
+            packets = self.search_many([event["query"] for event in admitted], timeout_s=self._remaining())
+            if not isinstance(packets, list) or len(packets) != len(admitted):
+                for event in admitted:
+                    event["batch_error"] = "invalid_batch_result"
+                raise ValueError("search_many must return exactly one ordered packet or None per query")
+        except Exception as exc:
+            self._metrics["search_failures"] += len(admitted)
+            for event in admitted:
+                event.update(status="error", error_type=type(exc).__name__)
+            return
+        for event, packet in zip(admitted, packets):
+            try:
+                if self._remaining() <= 0:
+                    raise TimeoutError("Search deadline exhausted")
+                self._collect(packet, event, entry["document_reads"])
+            except Exception as exc:
+                self._metrics["search_failures"] += 1
+                event.update(status="error", error_type=type(exc).__name__)
+
     def run(self, topic: str) -> dict:
         if not isinstance(topic, str) or not topic.strip():
             raise ValueError("topic must be a nonempty string")
-        self._topic = topic if self.planning_mode == "direct" else topic.strip()[:2000]
+        self._topic = topic if self.planning_mode == "direct" or self.coverage_mode == "facets" else topic.strip()[:2000]
         self._started = self.clock()
         self._deadline = self._started + self.limits.max_seconds
         self._blocked = None
@@ -667,6 +794,8 @@ class ResearchController:
         self._retrieval_usage = []
         self._invalid_claim_questions, self._extraction_context = set(), {}
         self._extract_gaps = []
+        self._coverage_assessments, self._coverage_validation = {}, "unavailable"
+        self._coverage_error = "Requested completeness unavailable; the question remains unresolved."
         self._seen_evidence, self._searched, self._read_urls = {}, set(), set()
         self._claim_sequence = 0
         self._group_sequence = 0
@@ -687,49 +816,43 @@ class ResearchController:
                     question, query = _text(item.get("question"), 500), _text(item.get("query"))
                     if question and query and question.casefold() not in {q["question"].casefold() for q in questions}:
                         questions.append({"question_id": f"Q{len(questions) + 1}", "question": question, "query": query})
-        self._questions = questions or [{"question_id": "Q1", "question": self._topic[:500], "query": self._topic[:1000]}]
+        self._questions = questions or [{"question_id": "Q1",
+            "question": self._topic if self.coverage_mode == "facets" else self._topic[:500], "query": self._topic[:1000]}]
         tasks = [{"question_id": q["question_id"], "query": q["query"], "reason": "Initial research question."} for q in self._questions]
         stop_reason = "max_rounds"
         unresolved = self._coverage()
         for number in range(1, self.limits.max_rounds + 1):
             round_entry: dict = {"round": number, "searches": [], "document_reads": [], "model_events": [], "claims": []}
             history.append(round_entry)
-            for task in tasks:
-                if task["question_id"] not in unresolved:
-                    continue
-                key = _query_key(task["query"])
-                if key in self._searched:
-                    continue
-                if not self._budget("max_searches", self._metrics["search_calls"], self.limits.max_searches):
-                    break
-                self._searched.add(key)
-                self._metrics["search_calls"] += 1
-                event = {**task, "status": "ok"}
-                round_entry["searches"].append(event)
-                try:
-                    packet = self.search(task["query"], timeout_s=self._remaining())
-                    self._collect(packet, event, round_entry["document_reads"])
-                except Exception as exc:
-                    self._metrics["search_failures"] += 1
-                    event.update(status="error", error_type=type(exc).__name__)
+            self._search_round(tasks, unresolved, round_entry)
             response = None
+            previous_gaps = self._coverage_gaps()
+            self._coverage_assessments, self._coverage_validation = {}, "unavailable"
+            self._coverage_error = "Requested completeness unavailable; the question remains unresolved."
             if self._evidence and self._remaining() > 0:
                 previous_claims = [{key: claim[key] for key in ("claim_id", "question_id", "text", "citations")}
                                    for claim in self._current_claims
                                    if claim["structural_status"] == "valid" and claim["verdict"] == "supported"]
-                response = self._model("extract", {"topic": self._topic,
+                payload = {"topic": self._topic,
                     "judgment_mode": self.judgment_mode,
                     "questions": [{key: q[key] for key in ("question_id", "question", "query")} for q in self._questions],
-                    "evidence": self._evidence_view(), "previous_claims": previous_claims}, round_entry["model_events"])
+                    "evidence": self._evidence_view(), "previous_claims": previous_claims}
+                if self.coverage_mode == "facets":
+                    payload.update(coverage_mode="facets", coverage_gaps=previous_gaps)
+                response = self._model("extract", payload, round_entry["model_events"])
                 self._current_claims = self._claims(response, round_entry["model_events"])
             else:
                 # A new round that cannot extract cannot inherit old support
                 # after retrieval has changed the available source context.
                 self._current_claims = []
-            self._extract_gaps = self._validated_followups(response)
+            self._extract_gaps = (self._facet_followups() if self.coverage_mode == "facets"
+                                  else self._validated_followups(response))
             unresolved = self._coverage()
             round_entry["claims"] = json.loads(_json(self._current_claims))
             round_entry["unresolved_question_ids"] = list(unresolved)
+            if self.coverage_mode == "facets":
+                round_entry["coverage"] = list(self._coverage_assessments.values())
+                round_entry["coverage_validation"] = self._coverage_validation
             if not unresolved:
                 stop_reason = "coverage_complete"
                 break
@@ -765,11 +888,13 @@ class ResearchController:
         return {"kind": "adaptive-research-report", "schema_version": "1.0", "topic": self._topic,
                 "judgment_mode": self.judgment_mode,
                 "planning_mode": self.planning_mode,
+                **({"coverage_mode": self.coverage_mode} if self.coverage_mode != "off" else {}),
                 "questions": self._questions, "claims": self._current_claims, "evidence_packet": packet,
                 "claim_ledger": ledger, "citation_audit": audit, "history": history,
                 "planning_events": plan_events, "stop_reason": stop_reason, "metrics": metrics,
                 "limitations": ["Semantic verdicts are model assessments, not proof of truth.",
-                    "Coverage refers only to the defined questions, not exhaustive research.",
+                    ("Requested-facet coverage is a model assessment of the original task, not proof of exhaustive research."
+                     if self.coverage_mode == "facets" else "Coverage refers only to the defined questions, not exhaustive research."),
                     "Distinct hosts do not establish source independence.",
                     "Public evidence only; source dates are retained and never inferred from retrieval time.",
                     "Model input bytes measure serialized callback payloads, not provider envelopes or total network traffic.",
@@ -784,6 +909,9 @@ def render_markdown(report: dict) -> str:
              "Semantic verdicts are model assessments; citations establish attribution, not truth.", "", "## Questions", ""]
     for question in report.get("questions", []):
         lines.append(f"- **{safe(question['question_id'])} — {safe(question['status'])}:** {safe(question['question'])}")
+        if "coverage_status" in question:
+            lines.append(f"  Requested coverage: {safe(question['coverage_status'])}. {safe(question['coverage_reason'])}")
+            lines.extend(f"  Missing requested aspect: {safe(aspect)}" for aspect in question.get("missing_aspects", []))
     lines.extend(["", "## Findings", ""])
     index = {row["evidence_id"]: row for row in report.get("evidence_packet", {}).get("evidence", [])}
     for claim in report.get("claims", []):

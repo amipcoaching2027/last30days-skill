@@ -112,6 +112,7 @@ python3 skills/last30days/scripts/research_agent.py --demo --emit json
 | `--max-searches` | 6 engine search attempts, including failed attempts. |
 | `--max-model-calls` | 24 controller model attempts; retrieval's own calls are separate. |
 | `--judgment-mode {batch,individual}` | `individual` by default: one contextual judgment call per eligible claim. Experimental `batch` is an explicit opt-in, with at most one `judge_batch` call per round with eligible claims. |
+| `--coverage-mode {off,facets}` | `off` by default. Explicit `facets` requires `--judgment-mode batch` and requests independent per-question completeness results in the existing `judge_batch` call. It adds no semantic stage or budget. |
 | `--planning-mode {model,direct}` | `model` by default. Explicit `direct` seeds one question from the unchanged user topic and uses its stripped first 1,000 characters as the initial public query, without a planning model call. The report records query truncation; source and follow-up limits stay unchanged. |
 | `--max-documents` | 8 public-page read attempts. |
 | `--max-seconds` | 180-second controller deadline; subprocess cleanup may add bounded overhead. |
@@ -128,6 +129,26 @@ claim IDs and malformed verdicts cannot promote claims to supported. Context
 fitting preserves the cited spans for all claims in a batch and records omitted
 uncited evidence. If required context cannot fit or a limit blocks judgment,
 claims remain unresolved; no extra individual calls are made as a fallback.
+
+With `--coverage-mode facets`, the batch response also contains exactly one
+`{question_id, status, missing_aspects, reason}` result for every known question.
+The status is `complete`, `incomplete`, or `insufficient_evidence`. A complete
+result has no missing aspects; either other status lists one to eight nonempty
+aspects, each at most 500 characters. The reason is nonempty and at most 1,000
+characters. Missing, duplicate, unknown, malformed or oversized coverage results
+leave the questions unresolved; gaps are never silently truncated. Independently
+valid claim verdicts survive invalid coverage data. Completeness cannot approve
+a claim or bypass its citation and support checks.
+
+Facet assessment uses the full unchanged topic, including in model-planning
+mode. Missing aspects reach the next extraction as task requirements and lead
+bounded follow-up queries, with the gap placed before the existing query seed.
+The independent assessment can supersede an extractor's unnecessary follow-up,
+but a question still needs supported, structurally valid claims and no unresolved
+claims before it resolves. The default `off` retains the earlier payload and
+report shape. Enabled reports expose coverage status, validation, reasons and
+missing aspects for each question and round. Live accuracy and speed for this
+option are **pending**.
 
 Experimental batch extraction can return bounded fact groups instead of one
 compound assertion. Each group contains at most six separately cited facts and
@@ -175,6 +196,18 @@ The optional Jina reader receives public source URLs. Source fetches, provider
 calls, and their normal infrastructure can still create service-side logs;
 the helper's byte counters describe their stated scope, not a network packet
 capture. See [adaptive research design and evaluation](docs/adaptive-research.md).
+
+The development-only ChatGPT bridge in `examples/benchmark_chatgpt_bridge.py`
+also accepts `--coverage-mode {off,facets}` and
+`--retrieval-mode {serial,concurrent}`, defaulting to `off` and `serial`.
+Explicit concurrent mode overlaps admitted native retrieval subprocesses with
+hosted web acquisition and batches at most two public queries per hosted
+callback. It retains four logical queries total, each with its own two-search,
+three-opened-page, six-evidence-row and 4,000-character-excerpt quotas. Results
+merge in query order, native packet first. Page reads remain serial. The original
+arm rejects experimental coverage or concurrent retrieval settings. These are
+bridge options; the installed helper has no `--retrieval-mode` flag. See the
+[benchmark contract](docs/research-benchmark.md) for timing and callback accounting.
 
 ## First-run onboarding
 

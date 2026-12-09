@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "recorded_on": "2026-12-08",
+  "measurement_date": "2026-12-06",
+  "workspace_root_description": "The workspace containing work/last30days-skill and outputs; raw artifacts are not required to be inside the Git checkout.",
+  "memory_boundary": "Maintenance documentation only. Never inject into research/model context or index with gold, held-out cases, credentials or a private corpus.",
+  "source_commit": "a5ad0a923aeaf0d99570c8449fa90975a44b63de",
+  "runtime_commit": "65fcff45df0078afd9a2094e501f0814cf231ddf",
+  "bridge_commit": "095afc516301ba1bf48a07c1f174136f8adcabc3",
+  "artifacts": [
+    {
+      "evidence_id": "E01",
+      "description": "first frozen batch comparison",
+      "workspace_relative_path": "work/optimization-benchmark/MEASUREMENTS.json",
+      "sha256": "93ae8923dd28231a0a9e0033fba975df8178f4dc31d568761dd0b92a2419045d",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E02",
+      "description": "gap-retention repair",
+      "workspace_relative_path": "work/optimization-benchmark/repair-evaluation/MEASUREMENTS.json",
+      "sha256": "5b50a489d248a372ebbfe281127dc6fed84db296411131208ca88de83d3f5cc2",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E03",
+      "description": "atomic-fact comparison",
+      "workspace_relative_path": "work/atomic-evaluation/MEASUREMENTS.json",
+      "sha256": "4b84c89b0a8dddf93b5afa7e9d5bd998d1251ea5ce79924d79331b29e549169d",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E04",
+      "description": "interrupted execution record",
+      "workspace_relative_path": "work/compact-evaluation/INTERRUPTION.json",
+      "sha256": "9e81cc843b33e64d88a30f4d4e62d64519519b888274286b5b218eae9428093f",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E05",
+      "description": "adverse timing bound",
+      "workspace_relative_path": "work/compact-evaluation/PARTIAL-TIMING-BOUND.json",
+      "sha256": "f87a5ef2ef1e8e31917a71b5042d3457e9448bb298b62405951c0bd191b6e3ed",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E06",
+      "description": "last complete comparison",
+      "workspace_relative_path": "work/compact-restart-evaluation/MEASUREMENTS.json",
+      "sha256": "5f2a5298a4b88376203fbca267ab34a1f9295ea395bbfe8b37124029a1efc31e",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E07",
+      "description": "all-eight score freeze metadata",
+      "workspace_relative_path": "work/compact-restart-evaluation/FINAL-SCORE-FREEZE.json",
+      "sha256": "2cb5f4cda0bd8042aca8e84dbfd5405469214e668963f6c1602180337c78ccd3",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E08",
+      "description": "callback, source and timing integrity audit",
+      "workspace_relative_path": "work/compact-restart-evaluation/operational-audit.json",
+      "sha256": "5e8ad1672eb141ae60f91601b81c0256ab602f2218fba12d7d4b8233319e6adf",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E09",
+      "description": "offline citation-encoding regression",
+      "workspace_relative_path": "work/compact-restart-evaluation/context-replay.json",
+      "sha256": "f8132d5dd6713a5ec691a654217df239bafd14a4d5abf461087f76c7f90eff47",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E10",
+      "description": "published source/artifact verification",
+      "workspace_relative_path": "outputs/COMPOUND-CLAIM-PUBLICATION.json",
+      "sha256": "6488aa723ed53fadc060a6b91806df114dea22b5899b5cd19938fb967ea02152",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E11",
+      "description": "new finite repair task contract; not a result or answer key",
+      "workspace_relative_path": "work/facet-evaluation/TASK-CONTRACT.json",
+      "sha256": "87e04aee6cb2ee593b86e96f78ea661aad976cb86f11d0d849f2ef3ada1d97ba",
+      "scope": "generic constraints and aggregate acceptance criteria only; no case, answer or held-out content"
+    }
+  ],
+  "measurement_date_scope": "E01-E10 describe previous December 6 evidence; E11 is a new December 8 task contract, not a measured result.",
+  "current_repair": {
+    "status": "implemented-awaiting-source-freeze-and-live-evaluation",
+    "source_commit": null,
+    "coverage_mode_default": "off",
+    "retrieval_mode_default": "serial",
+    "new_accuracy": null,
+    "new_latency": null,
+    "new_cost": null,
+    "new_data_exposure": null
+  }
+}

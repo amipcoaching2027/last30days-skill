@@ -576,6 +576,316 @@ class BatchModel(Model):
         return copy.deepcopy(answer)
 
 
+def facet_batch(payload, *, status="complete", missing_aspects=None):
+    """Synthetic typed output; no statement here measures model accuracy."""
+    return {"judgments": [{"claim_id": entry["claim_id"], "verdict": "supported",
+                           "reason": "Scripted support for this independent fact."}
+                          for entry in payload["claims"]],
+            "coverage": [{"question_id": question["question_id"], "status": status,
+                          "missing_aspects": missing_aspects or [],
+                          "reason": "Scripted requested-aspect completeness assessment."}
+                         for question in payload["questions"]]}
+
+
+def test_facets_complete_uses_same_batch_call_and_ignores_optional_extractor_expansion():
+    model = BatchModel(batch=facet_batch, extract=lambda _p, rows, _n: {
+        "claims": [claim(rows[0])], "follow_up_queries": [{"question_id": "Q1",
+            "query": "Unrequested history of unrelated tools", "reason": "Optional background."}]})
+    report = batch_controller(Search(), model, coverage_mode="facets", planning_mode="direct", limits=limits()).run(TOPIC)
+    assert [stage for stage, _, _ in model.calls] == ["extract", "judge_batch"]
+    assert report["metrics"]["model_calls"] == 2
+    assert report["stop_reason"] == "coverage_complete"
+    assert report["questions"][0]["coverage_status"] == "complete"
+    assert report["questions"][0]["coverage_validation"] == "valid"
+    assert report["history"][0]["coverage"][0]["missing_aspects"] == []
+
+
+def test_independent_incomplete_answer_drives_requested_gap_without_inventing_a_claim():
+    text = "The configurable modes are blue and green. The default mode is blue."
+    topic = "List the modes and identify the default mode for the synthetic service."
+    missing = "Which configured mode is the default?"
+    search = Search(packet(text))
+
+    def extract(payload, rows, round_number):
+        if round_number == 1:
+            assert payload["coverage_gaps"] == []
+            return {"claims": [claim(rows[0], text="The available modes are blue and green.")],
+                    "follow_up_queries": []}
+        assert payload["coverage_gaps"] == [{"question_id": "Q1", "missing_aspects": [missing],
+            "reason": "Scripted requested-aspect completeness assessment."}]
+        assert len(payload["previous_claims"]) == 1
+        return {"claims": [claim(rows[0], text="The available modes are blue and green."),
+                            claim(rows[0], text="The default mode is blue.")], "follow_up_queries": []}
+
+    def batch(payload):
+        assert payload["topic"] == topic and payload["coverage_mode"] == "facets"
+        return facet_batch(payload, status="incomplete", missing_aspects=[missing]) if len(payload["claims"]) == 1 else facet_batch(payload)
+
+    model = BatchModel(extract=extract, batch=batch)
+    report = batch_controller(search, model, coverage_mode="facets", planning_mode="direct", limits=limits()).run(topic)
+    assert report["stop_reason"] == "coverage_complete"
+    assert len(report["history"]) == 2
+    assert search.calls[1][0].startswith(missing)
+    assert all(entry["text"] != missing for entry in report["claims"])
+    assert all(entry["verdict"] == "supported" for entry in report["claims"])
+    assert [stage for stage, _, _ in model.calls] == ["extract", "judge_batch", "extract", "judge_batch"]
+
+
+@pytest.mark.parametrize("bad_coverage", [
+    None, True, {}, [],
+    [{"question_id": "Q1", "status": "unknown", "missing_aspects": [], "reason": "Invalid status."}],
+    [{"question_id": True, "status": "complete", "missing_aspects": [], "reason": "Wrong ID type."}],
+    [{"question_id": "Q999", "status": "complete", "missing_aspects": [], "reason": "Unknown question."}],
+    [{"question_id": "Q1", "status": True, "missing_aspects": [], "reason": "Wrong status type."}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": True, "reason": "Wrong list type."}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": [], "reason": True}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": [], "reason": " "}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": [], "reason": "r" * 1001}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": ["An unanswered aspect"], "reason": "Conflicting result."}],
+    [{"question_id": "Q1", "status": "incomplete", "missing_aspects": [], "reason": "No aspect identified."}],
+    [{"question_id": "Q1", "status": "insufficient_evidence", "missing_aspects": [], "reason": "No aspect identified."}],
+    [{"question_id": "Q1", "status": "incomplete", "missing_aspects": [True], "reason": "Wrong aspect type."}],
+    [{"question_id": "Q1", "status": "incomplete", "missing_aspects": [" "], "reason": "Empty aspect."}],
+    [{"question_id": "Q1", "status": "incomplete", "missing_aspects": ["a" * 501], "reason": "Oversized aspect."}],
+    [{"question_id": "Q1", "status": "incomplete", "missing_aspects": [f"Aspect {i}" for i in range(9)], "reason": "Overflow must not disappear."}],
+    [{"question_id": "Q1", "status": "complete", "missing_aspects": [], "reason": "Extra key.", "approved": True}],
+])
+def test_malformed_or_overflow_coverage_cannot_resolve_but_keeps_independent_verdicts(bad_coverage):
+    def batch(payload):
+        return {**facet_batch(payload), "coverage": bad_coverage}
+    model = BatchModel(batch=batch)
+    report = batch_controller(Search(), model, coverage_mode="facets", limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["stop_reason"] != "coverage_complete"
+    assert report["claims"][0]["verdict"] == "supported"
+    assert report["questions"][0]["coverage_status"] == "unassessed"
+    assert report["questions"][0]["coverage_validation"] == "invalid"
+    assert report["history"][0]["coverage"] == []
+    assert any(event["status"] == "invalid_coverage" for event in report["history"][0]["model_events"])
+    if (isinstance(bad_coverage, list) and bad_coverage
+            and isinstance(bad_coverage[0].get("missing_aspects"), list)
+            and len(bad_coverage[0]["missing_aspects"]) > 8):
+        assert "overflow" in report["questions"][0]["coverage_reason"]
+        assert "overflow" in render_markdown(report)
+
+
+@pytest.mark.parametrize("malformation", ["duplicate", "missing", "unknown"])
+def test_facets_require_every_known_question_exactly_once(malformation):
+    def batch(payload):
+        assert [question["question_id"] for question in payload["questions"]] == ["Q1", "Q2"]
+        result = facet_batch(payload)
+        if malformation == "duplicate":
+            result["coverage"][1] = dict(result["coverage"][0])
+        elif malformation == "missing":
+            result["coverage"].pop()
+        else:
+            result["coverage"][1]["question_id"] = "Q999"
+        return result
+    model = BatchModel(plan={"questions": [{"question": "First requested aspect?", "query": "first"},
+        {"question": "Second requested aspect?", "query": "second"}]}, batch=batch)
+    report = batch_controller(Search(), model, coverage_mode="facets", limits=limits(max_rounds=1, max_context_chars=8000)).run(TOPIC)
+    assert all(question["status"] == "unresolved" for question in report["questions"])
+    assert report["claims"][0]["verdict"] == "supported"
+
+
+@pytest.mark.parametrize("verdict", ["contradicted", "insufficient_evidence"])
+def test_complete_coverage_never_approves_unsupported_claims(verdict):
+    def batch(payload):
+        result = facet_batch(payload)
+        result["judgments"][0]["verdict"] = verdict
+        return result
+    report = batch_controller(Search(), BatchModel(batch=batch), coverage_mode="facets", limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["questions"][0]["coverage_status"] == "complete"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["claims"][0]["verdict"] == verdict
+
+
+def test_complete_coverage_does_not_resolve_a_question_without_claims():
+    model = BatchModel(plan={"questions": [{"question": "First requested aspect?", "query": "first"},
+        {"question": "Second requested aspect?", "query": "second"}]}, batch=facet_batch)
+    report = batch_controller(Search(), model, coverage_mode="facets",
+                              limits=limits(max_rounds=1, max_context_chars=8000)).run(TOPIC)
+    assert [question["question_id"] for question in model.calls[-1][1]["questions"]] == ["Q1", "Q2"]
+    assert [question["status"] for question in report["questions"]] == ["resolved", "unresolved"]
+    assert report["stop_reason"] != "coverage_complete"
+
+
+def test_complete_coverage_cannot_hide_an_invalid_attribution_neighbor():
+    def extract(_payload, rows, _round):
+        return {"claims": [claim(rows[0]), claim(rows[0], quote="This invented quote is not in the evidence.")]}
+    report = batch_controller(Search(), BatchModel(extract=extract, batch=facet_batch), coverage_mode="facets",
+                              limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["questions"][0]["coverage_status"] == "complete"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert [entry["structural_status"] for entry in report["claims"]] == ["valid", "invalid"]
+
+
+def test_complete_coverage_is_not_inherited_after_new_retrieval():
+    calls = 0
+    def batch(payload):
+        nonlocal calls
+        calls += 1
+        result = facet_batch(payload)
+        if calls == 1:
+            # A current unsupported assertion keeps research active despite the
+            # independent (scripted and possibly mistaken) completeness answer.
+            result["judgments"][0]["verdict"] = "insufficient_evidence"
+        else:
+            result.pop("coverage")
+        return result
+    report = batch_controller(Search(packet(FIRST), packet(SECOND)), BatchModel(batch=batch),
+                              coverage_mode="facets", limits=limits()).run(TOPIC)
+    assert len(report["history"]) == 2
+    assert report["history"][0]["coverage"][0]["status"] == "complete"
+    assert report["history"][1]["coverage"] == []
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["claims"][0]["verdict"] == "supported"
+
+
+@pytest.mark.parametrize("planning_mode", ["model", "direct"])
+def test_facets_protect_entire_unmodified_topic_including_late_qualifiers(planning_mode):
+    topic = "  " + "Requested bounded behavior. " * 90 + "Include its default and exceptions.  "
+    model = BatchModel(batch=facet_batch)
+    report = batch_controller(Search(), model, coverage_mode="facets", planning_mode=planning_mode,
+                              limits=limits(max_rounds=1, max_context_chars=16000)).run(topic)
+    assert report["topic"] == topic
+    assert report["stop_reason"] == "coverage_complete"
+    assert all(payload["topic"] == topic for _, payload, _ in model.calls)
+    if planning_mode == "direct":
+        assert model.calls[-1][1]["questions"][0]["question"] == topic
+
+
+def test_facets_cannot_drop_original_request_to_fit_context_limit():
+    model = BatchModel(batch=facet_batch)
+    topic = "Requested aspect " * 1000 + " with a final required qualifier."
+    report = batch_controller(Search(), model, coverage_mode="facets", limits=limits(max_rounds=1)).run(topic)
+    assert report["topic"] == topic and report["stop_reason"] == "max_context_chars"
+    assert model.calls == []
+    assert report["questions"][0]["status"] == "unresolved"
+
+
+def test_missing_aspect_survives_long_seed_in_targeted_followup():
+    topic = "A long user retrieval seed " * 60
+    missing = "The requested condition for the default behavior"
+    model = BatchModel(batch=lambda payload: facet_batch(payload, status="incomplete", missing_aspects=[missing]))
+    search = Search()
+    report = batch_controller(search, model, coverage_mode="facets", planning_mode="direct",
+                              limits=limits(max_context_chars=12000)).run(topic)
+    assert len(search.calls) == 2
+    assert search.calls[1][0].startswith(missing) and len(search.calls[1][0]) <= 1000
+    assert search.calls[1][0] != search.calls[0][0]
+    assert report["questions"][0]["status"] == "unresolved"
+
+
+def test_unavailable_coverage_uses_distinct_bounded_followup_even_with_maximum_query_seed():
+    search = Search()
+    # The judge deliberately omits coverage but returns valid claim judgments.
+    # No discarded extractor suggestion may authorize completeness or bypass
+    # the fallback for the original requested question.
+    model = BatchModel(extract=lambda _p, rows, _n: {"claims": [claim(rows[0])],
+        "follow_up_queries": [{"question_id": "Q1", "query": "unrelated background", "reason": "Optional expansion."}]})
+    topic = "A long requested bounded task " * 60
+    report = batch_controller(search, model, coverage_mode="facets", planning_mode="direct",
+                              limits=limits(max_context_chars=12000)).run(topic)
+    assert len(search.calls) == 2
+    assert len(search.calls[0][0]) == 1000
+    assert search.calls[1][0].startswith("primary source evidence ")
+    assert len(search.calls[1][0]) <= 1000 and search.calls[1][0] != search.calls[0][0]
+    assert all(entry["verdict"] == "supported" for entry in report["claims"])
+    assert report["questions"][0]["coverage_validation"] == "invalid"
+    assert report["questions"][0]["status"] == "unresolved"
+    assert report["stop_reason"] != "no_progress"
+
+
+@pytest.mark.parametrize("mode", [None, True, "automatic", []])
+def test_unknown_coverage_modes_rejected_without_callbacks(mode):
+    with pytest.raises(ValueError, match="coverage_mode"):
+        ResearchController(Search(), Model(), coverage_mode=mode)
+
+
+def test_facets_require_batch_and_legacy_payload_remains_unchanged():
+    with pytest.raises(ValueError, match="requires judgment_mode batch"):
+        individual_controller(Search(), Model(), coverage_mode="facets")
+    model = BatchModel()
+    report = batch_controller(Search(), model, limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["stop_reason"] == "coverage_complete" and "coverage_mode" not in report
+    assert all("coverage_mode" not in payload and "coverage_gaps" not in payload for _, payload, _ in model.calls)
+
+
+@pytest.mark.parametrize("max_searches", [1, 2])
+def test_search_many_reserves_logical_queries_and_collects_packets_in_order(max_searches):
+    calls = []
+    def search_many(queries, *, timeout_s):
+        calls.append((queries, timeout_s))
+        return [packet(f"Synthetic result for {query}", urls=[f"https://example.org/{i}"])
+                for i, query in enumerate(queries)]
+    model = BatchModel(plan={"questions": [{"question": "First?", "query": "first"},
+        {"question": "Second?", "query": "second"}]})
+    report = batch_controller(lambda *_a, **_kw: pytest.fail("Single search used despite batch hook"), model,
+        search_many=search_many, limits=limits(max_rounds=1, max_searches=max_searches, max_context_chars=8000)).run(TOPIC)
+    assert len(calls) == 1 and calls[0][0] == ["first", "second"][:max_searches]
+    assert 0 < calls[0][1] <= 60
+    assert report["metrics"]["search_calls"] == max_searches
+    assert [row["excerpt"] for row in report["evidence_packet"]["evidence"]] == [
+        f"Synthetic result for {query}" for query in ["first", "second"][:max_searches]]
+
+
+@pytest.mark.parametrize("response", [None, {}, [], [packet()], [packet(), packet(), packet()]])
+def test_mismatched_search_many_output_fails_every_admitted_query_visibly(response):
+    model = BatchModel(plan={"questions": [{"question": "First?", "query": "first"},
+        {"question": "Second?", "query": "second"}]})
+    report = batch_controller(Search(), model, search_many=lambda *_a, **_kw: response,
+                              limits=limits(max_rounds=1)).run(TOPIC)
+    assert report["metrics"]["search_calls"] == report["metrics"]["search_failures"] == 2
+    assert report["evidence_packet"]["evidence"] == []
+    assert all(event["batch_error"] == "invalid_batch_result" and event["status"] == "error"
+               for event in report["history"][0]["searches"])
+
+
+def test_search_many_partial_failure_does_not_discard_other_query_evidence_or_retry():
+    calls = []
+    def search_many(queries, **_kwargs):
+        calls.append(queries)
+        return [None, packet(SECOND)]
+    model = BatchModel(plan={"questions": [{"question": "First?", "query": "first"},
+        {"question": "Second?", "query": "second"}]})
+    report = batch_controller(Search(), model, search_many=search_many, limits=limits(max_rounds=1)).run(TOPIC)
+    assert calls == [["first", "second"]]
+    assert report["metrics"]["search_calls"] == 2 and report["metrics"]["search_failures"] == 1
+    assert report["evidence_packet"]["evidence"][0]["excerpt"] == SECOND
+    assert [event["status"] for event in report["history"][0]["searches"]] == ["error", "ok"]
+
+
+@pytest.mark.parametrize("max_searches", [0, 2])
+def test_search_many_never_collects_or_synthesizes_after_deadline(max_searches):
+    now, calls = [0.0], []
+    def search_many(queries, **_kwargs):
+        calls.append(queries)
+        now[0] += 61
+        return [packet() for _query in queries]
+    model = BatchModel(plan={"questions": [{"question": "First?", "query": "first"},
+        {"question": "Second?", "query": "second"}]})
+    report = batch_controller(Search(), model, search_many=search_many, clock=lambda: now[0],
+                              limits=limits(max_searches=max_searches)).run(TOPIC)
+    assert len(calls) == bool(max_searches)
+    assert report["evidence_packet"]["evidence"] == []
+    assert [stage for stage, _, _ in model.calls] == ["plan"]
+    assert report["stop_reason"] == ("max_seconds" if max_searches else "max_searches")
+    assert report["metrics"]["search_calls"] == max_searches
+
+
+def test_search_many_error_is_bounded_sanitized_and_never_retried():
+    calls = []
+    def search_many(queries, **_kwargs):
+        calls.append(queries)
+        raise RuntimeError("DUMMY_BATCH_SECRET")
+    report = batch_controller(Search(), BatchModel(), search_many=search_many,
+                              limits=limits(max_rounds=1)).run(TOPIC)
+    assert len(calls) == report["metrics"]["search_failures"] == 1
+    assert "DUMMY_BATCH_SECRET" not in json.dumps(report)
+    with pytest.raises(TypeError, match="search_many"):
+        ResearchController(Search(), Model(), search_many=True)
+
+
 def test_explicit_batch_assesses_eight_claims_with_three_callbacks_and_matches_individual():
     def extract(_payload, rows, _round):
         return {"claims": [claim(rows[0], text=f"Synthetic claim {i}") for i in range(8)]}

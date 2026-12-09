@@ -21,7 +21,7 @@ flowchart LR
     C --> D[Read public sources]
     D --> E[Extract claim ledger]
     E --> F[Check exact citations]
-    F --> G[Judge contextual support]
+    F --> G[Judge support and optional requested coverage]
     G --> H{Unresolved questions?}
     H -->|Yes, budget remains| I[Targeted follow-up]
     I --> C
@@ -83,6 +83,53 @@ compact complete answer, with roughly 6–12 facts as a soft target when suffici
 requested facets and qualifiers take priority, and all 36 hosted fact slots stay
 available. This protocol adds no model call
 and does not establish that the model's decomposition or verdicts are correct.
+
+### Optional requested-facet coverage
+
+`--coverage-mode off` remains the default. Explicit `--coverage-mode facets`
+requires batch judgment. In the existing `judge_batch` response, claim support
+and requested-question completeness are separate typed judgments. The coverage
+assessment considers the full unchanged topic and every known question, including
+when planning is model-led; a shortened retrieval query cannot narrow the request.
+
+The additional `coverage` array must contain every known `question_id` exactly
+once, with `status`, `missing_aspects` and `reason`. Valid statuses are `complete`,
+`incomplete` and `insufficient_evidence`. Only `complete` has an empty gap list.
+Other statuses require one to eight nonempty missing aspects, each at most 500
+characters; the nonempty reason is at most 1,000 characters. Invalid membership,
+shape or bounds leave coverage unresolved. Overflow is reported explicitly,
+never truncated. Valid claim verdicts remain usable when coverage is invalid;
+coverage cannot repair attribution or promote a fact to supported.
+
+Missing aspects enter the next extraction as task requirements rather than
+factual assertions. They also produce bounded follow-up queries with the gap
+before the prior query seed, so query truncation cannot erase the gap first.
+An independent complete assessment may supersede an extractor's unnecessary
+follow-up, but all claims must still pass the existing resolution policy. No
+additional semantic stage, call allowance, source quota or context limit is added.
+When enabled, reports retain the per-question coverage status, validation,
+missing aspects and reason, plus each round's assessment history. With coverage
+off, earlier payloads and report shapes remain unchanged.
+
+These are implemented interfaces awaiting live comparison. A typed complete
+result is a model assessment, not demonstrated recovery of all expected facts.
+
+### Optional retrieval batching
+
+The controller accepts an optional `search_many(queries, timeout_s=...)` adapter.
+Code admits and charges each logical query before calling it. The adapter must
+return an ordered list of exactly one packet or `None` per query; a malformed
+batch fails all admitted queries, while a failed individual entry preserves
+other results. There is no automatic retry or additional search allowance.
+
+The development ChatGPT bridge exposes this through explicit
+`--retrieval-mode concurrent`; its default is `serial`. It overlaps native
+subprocess retrieval with hosted web acquisition, using at most two queries per
+hosted batch and four logical queries in the comparison. Each query keeps its
+own existing source/tool limits. Native results merge before hosted results in
+input order. Public-page reads remain serial. The installed helper does not
+expose this bridge-only flag. Live latency, accuracy, cost and exposure effects
+are pending; see [benchmark accounting](research-benchmark.md).
 
 The underlying engine is invoked as an argument-vector subprocess, with
 cookie access and research persistence disabled. Local corpus/private evidence
@@ -215,6 +262,16 @@ PostgreSQL default omission shows that independent fact judgments do not ensure
 complete requested-facet coverage. Individual/model remain defaults; see the
 [latest complete results](research-compact-results.md). The interrupted attempt
 and all earlier failures remain preserved.
+
+The December 8 repair adds optional facet coverage and concurrent acquisition;
+neither is adopted as a default. Its finite comparison permits one candidate,
+three fixed regression trials for both arms (18 outputs), and one new held-out
+pair (two outputs). The candidate must recover 15/15 in every trial, 45/45 in
+aggregate, with all retained assertions supported, at most 11 semantic callbacks
+per trial, and 5/5 on the new case. The median of three summed controller times
+must be at most 515,442.487ms and at least two of the three totals must fall below
+that threshold. All selected outcomes, including failures, remain in the record;
+no output-based tuning or unplanned rerun is allowed. Results are **pending**.
 
 ## Distribution
 

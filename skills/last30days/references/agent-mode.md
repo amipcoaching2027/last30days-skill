@@ -168,6 +168,37 @@ cap. Treat them as context to reconsider, not current approved findings. The
 latest ledger is revalidated; never carry a prior `supported` verdict forward
 automatically or restore a claim the latest extraction omitted.
 
+Requested-facet coverage is a separate experimental opt-in. Keep
+`--coverage-mode off` unless the user explicitly requests the facet-coverage
+experiment; `--coverage-mode facets` requires `--judgment-mode batch`.
+The same `judge_batch` call then returns independent claim judgments plus a
+`coverage` array covering every known question exactly once. Assess every aspect
+and qualifier in the full original topic, even when planning chose narrower
+questions. Each coverage row has `question_id`, `status`, `missing_aspects` and
+`reason`. Use `complete`, `incomplete` or `insufficient_evidence`; only complete
+has an empty gap list. Otherwise list one to eight nonempty missing aspects,
+at most 500 characters each, and a nonempty reason of at most 1,000 characters.
+Do not silently drop additional gaps to fit those bounds: overflow leaves the
+question unresolved.
+
+Code rejects missing, duplicate, unknown, malformed or oversized coverage data
+without discarding independently valid claim verdicts. Coverage cannot approve a
+claim or bypass citation checks. Treat returned gaps as task requirements for
+later extraction and gap-first follow-up queries, never as facts. An independent
+complete result can supersede an unnecessary extractor follow-up, while the
+existing claim and attribution requirements still apply. Enabled reports retain
+coverage status, validation, missing aspects and reasons; preserve them in any
+summary. This adds no model stage or budget. Its live comparison is pending and
+does not justify changing the default or claiming exhaustive coverage.
+
+The development comparison bridge also has an explicit concurrent-retrieval
+mode. It can batch at most two hosted public queries while overlapping native
+retrieval, under the same per-query quotas and four-logical-query total. It
+merges native then hosted evidence in query order and leaves page reads serial.
+This bridge-only setting is not a flag for the installed helper. See the
+repository's `docs/research-benchmark.md` for its separate callback and shared
+timing accounting; concurrency is not a measured speed improvement yet.
+
 This helper is an ordinary-topic research path. Do not use it for discovery,
 comparison, hiring, or library operations that have their own required protocols.
 Its retrieval subprocesses disable browser-cookie access and research
