@@ -7,6 +7,9 @@ output authority to execute actions or certify truth.
 from __future__ import annotations
 
 from collections import Counter
+from array import array
+from bisect import bisect_left
+from io import StringIO
 from dataclasses import dataclass
 import hashlib
 import ipaddress
@@ -19,6 +22,144 @@ from typing import Any, Callable, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 import evidence_audit
+
+_TOKENS = re.compile(r"[^\W_]+", re.UNICODE)
+_HIDDEN_TAGS = frozenset(("head", "script", "style", "nav", "header", "footer"))
+_STOP = frozenset("""a an and are as at be been being by can could did do does
+    for from had has have how i if in into is it its may might of on or our should
+    so than that the their them then there these they this those to us use using
+    was we were what when where which while who why will with would you your
+    investigate explain describe provide authoritative sources source evidence
+    developer planning please""".split())
+
+
+def _mask_html(text: str) -> str:
+    """Mask a scoring copy in one forward pass, including malformed HTML."""
+    output, cursor, depth = StringIO(), 0, 0
+    hidden = {name: 0 for name in _HIDDEN_TAGS}
+    while cursor < len(text):
+        start = text.find("<", cursor)
+        if start < 0:
+            output.write(" " * (len(text)-cursor) if depth else text[cursor:])
+            break
+        output.write(" " * (start-cursor) if depth else text[cursor:start])
+        if text.startswith("<!--", start):
+            finish = text.find("-->", start+4)
+            end = len(text) if finish < 0 else finish+3
+        else:
+            finish = text.find(">", start+1)
+            if finish < 0:
+                output.write(" " * (len(text)-start) if depth else text[start:])
+                break
+            end = finish+1
+            name_start = start+1
+            closing = name_start < finish and text[name_start] == "/"
+            name_start += int(closing)
+            name_end = name_start
+            while name_end < finish and text[name_end].isascii() and text[name_end].isalpha():
+                name_end += 1
+            name = text[name_start:name_end].lower() if name_end-name_start <= 16 else ""
+            if name in hidden:
+                if closing and hidden[name]:
+                    hidden[name] -= 1
+                    depth -= 1
+                elif not closing and text[finish-1:finish] != "/":
+                    hidden[name] += 1
+                    depth += 1
+        output.write(" " * (end-start))
+        cursor = end
+    return output.getvalue()
+
+
+def _window(text: str, anchor: int, size: int) -> tuple[int, int]:
+    start = max(0, min(anchor - size // 3, len(text) - size))
+    # Retain nearby paragraph/heading context without expanding the allowance.
+    boundary = text.rfind("\n\n", max(0, start - min(200, size // 4)), start)
+    if boundary >= 0:
+        start = boundary + 2
+    return start, min(len(text), start + size)
+
+
+def select_context_windows(text: str, query: str, max_chars: int = 4000,
+                           max_windows: int = 2) -> list[tuple[int, int]]:
+    """Return sorted disjoint source intervals, with a shared character cap.
+
+    Lexical overlap proposes contiguous windows. Greedy novelty favors different
+    requested terms, with repeated terms discounted. This is context selection,
+    not a semantic support or completeness judgment. No text is joined or edited.
+    """
+    if not isinstance(text, str) or not isinstance(query, str):
+        raise TypeError("Source text and query must be strings")
+    if type(max_chars) is not int or not 0 <= max_chars <= 4000:
+        raise ValueError("Context character limit must be between zero and 4000")
+    if type(max_windows) is not int or not 0 <= max_windows <= 2:
+        raise ValueError("Context window limit must be between zero and two")
+    if not text or not max_chars or not max_windows:
+        return []
+    if len(text) <= max_chars:
+        return [(0, len(text))]
+    terms = {match.group().casefold() for match in _TOKENS.finditer(query)
+             if len(match.group()) > 1} - _STOP
+    if not terms:
+        return [(0, max_chars)]
+    masked = _mask_html(text)
+    term_ids = {term: index for index, term in enumerate(sorted(terms))}
+    frequencies = [0] * len(term_ids)
+    # Compact offsets avoid one Python tuple/string allocation per dense match.
+    positions, finishes, labels = array("I"), array("I"), array("I")
+    size = max(1, max_chars // max_windows)
+    step = max(1, size // 4)
+    anchors = {}
+    for match in _TOKENS.finditer(masked):
+        label = term_ids.get(match.group().casefold())
+        if label is not None:
+            positions.append(match.start())
+            finishes.append(match.end())
+            labels.append(label)
+            frequencies[label] += 1
+            anchors.setdefault(match.start() // step, match.start())
+    if not positions:
+        return [(0, max_chars)]
+    weights = [1 / (1 + math.log1p(count)) for count in frequencies]
+    candidates = {}
+    for position in anchors.values():
+        interval = _window(text, position, size)
+        if interval not in candidates:
+            start, end = interval
+            margins = {}
+            for index in range(bisect_left(positions, start), bisect_left(positions, end)):
+                if finishes[index] <= end:
+                    term = labels[index]
+                    margin = min(positions[index]-start, end-finishes[index]) / max(1, size//2)
+                    margins[term] = max(margins.get(term, 0), margin)
+            if margins:
+                # Prefer matches with surrounding context over a term clipped
+                # against an interval edge; a heading alone is rarely enough.
+                context = sum(weights[term] * margin for term, margin in margins.items())
+                candidates[interval] = (set(margins), position, context)
+    if not candidates:
+        return [(0, max_chars)]
+    selected, covered_terms = [], set()
+    for _number in range(max_windows):
+        available = [(interval, terms_and_anchor) for interval, terms_and_anchor in candidates.items()
+                     if all(interval[1] <= previous[0] or interval[0] >= previous[1]
+                            for previous, _anchor in selected)]
+        if not available:
+            break
+
+        def priority(item):
+            interval, (covered, _anchor, context) = item
+            novelty = sum(weights[term] for term in sorted(covered - covered_terms))
+            relevance = sum(weights[term] for term in sorted(covered))
+            return novelty + .15 * relevance, context, relevance, -interval[0]
+
+        interval, (covered, anchor, _context) = max(available, key=priority)
+        selected.append((interval, anchor))
+        covered_terms.update(covered)
+    if len(selected) == 1 and max_windows > 1:
+        return [_window(text, selected[0][1], max_chars)]
+    return sorted(interval for interval, _anchor in selected)
+
 
 Verdict = Literal["supported", "contradicted", "insufficient_evidence"]
 _VERDICTS = frozenset(("supported", "contradicted", "insufficient_evidence"))
@@ -234,7 +375,14 @@ class ResearchController:
                     left = max(0, min(start - (target - (end - start)) // 2, len(text) - target))
                     row["excerpt"] = text[left:left + target]
                 else:
-                    row["excerpt"] = text[:target]
+                    if self.coverage_mode == "facets":
+                        # One literal interval: never manufacture adjacency across
+                        # omitted text while fitting uncited competing context.
+                        windows = select_context_windows(text, self._topic, max_chars=target, max_windows=1)
+                        left, right = windows[0]
+                        row["excerpt"] = text[left:right]
+                    else:
+                        row["excerpt"] = text[:target]
                 row["excerpt_truncated"] = True
                 shortened = True
                 break
@@ -324,7 +472,8 @@ class ResearchController:
         packet["packet_id"] = evidence_audit.packet_id(packet)
         return packet
 
-    def _add_evidence(self, source: dict, origin: dict, *, text: str | None = None) -> dict | None:
+    def _add_evidence(self, source: dict, origin: dict, *, text: str | None = None,
+                      text_span: tuple[int, int] | None = None) -> dict | None:
         url = _public_url(source.get("url"))
         platform = _text(source.get("source"), 64)
         if not url or platform.lower() in ("corpus", "file", "local", "private"):
@@ -333,12 +482,19 @@ class ResearchController:
         if not isinstance(raw, str) or not raw.strip():
             return None
         maximum = min(4000, self.limits.max_context_chars)
-        excerpt = raw[:maximum]
+        if text_span is None:
+            excerpt = raw[:maximum]
+        else:
+            start, end = text_span
+            if (text is None or type(start) is not int or type(end) is not int
+                    or not 0 <= start < end <= len(raw) or end - start > maximum):
+                raise ValueError("Page context must be a bounded literal source interval")
+            excerpt = raw[start:end]
         digest = hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
         # Hash the complete supplied version, so equal prefixes do not collapse
         # differing versions when the retained excerpt is truncated.
         content_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-        key = (url, content_hash)
+        key = (url, content_hash) if text_span is None else (url, content_hash, *text_span)
         if key in self._seen_evidence:
             row = self._seen_evidence[key]
             if origin not in row["provenance"]:
@@ -416,10 +572,31 @@ class ResearchController:
                     read_event["cached_snapshot"] = None
                 if not isinstance(document, str) or not document.strip():
                     raise ValueError("Reader did not return source text")
-                page = self._add_evidence(source, page_origin, text=document)
-                read_event["status"] = "ok" if page is not None else "evidence_limit"
-                if page is not None:
-                    read_event["page_evidence_id"] = page["evidence_id"]
+                if self.coverage_mode == "facets":
+                    maximum = min(4000, self.limits.max_context_chars)
+                    windows = select_context_windows(document, self._topic, max_chars=maximum, max_windows=2)
+                    if (not windows or len(windows) > 2
+                            or sum(end - start for start, end in windows) > maximum
+                            or any(windows[i - 1][1] > windows[i][0] for i in range(1, len(windows)))):
+                        raise ValueError("Page context windows exceed the existing excerpt budget")
+                    page_hash = hashlib.sha256(document.encode("utf-8")).hexdigest()
+                    added = []
+                    for start, end in windows:
+                        window_origin = {**page_origin, "context_selection": "query_windows_v1",
+                                         "page_text_sha256": page_hash, "page_text_chars": len(document),
+                                         "page_text_start": start, "page_text_end": end}
+                        page = self._add_evidence(source, window_origin, text=document, text_span=(start, end))
+                        if page is not None:
+                            added.append(page["evidence_id"])
+                    read_event["status"] = "ok" if added else "evidence_limit"
+                    read_event["page_evidence_ids"] = added
+                    if added:
+                        read_event["page_evidence_id"] = added[0]
+                else:
+                    page = self._add_evidence(source, page_origin, text=document)
+                    read_event["status"] = "ok" if page is not None else "evidence_limit"
+                    if page is not None:
+                        read_event["page_evidence_id"] = page["evidence_id"]
             except Exception as exc:
                 self._metrics["document_failures"] += 1
                 read_event.update(status="error", error_type=type(exc).__name__)

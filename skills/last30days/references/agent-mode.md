@@ -188,8 +188,16 @@ later extraction and gap-first follow-up queries, never as facts. An independent
 complete result can supersede an unnecessary extractor follow-up, while the
 existing claim and attribution requirements still apply. Enabled reports retain
 coverage status, validation, missing aspects and reasons; preserve them in any
-summary. This adds no model stage or budget. Its live comparison is pending and
-does not justify changing the default or claiming exhaustive coverage.
+summary. This adds no model stage or budget. The prior frozen live comparison
+failed the combined acceptance gates; further repair does not justify changing
+the default or claiming exhaustive coverage.
+
+In facet mode, already fetched pages can supply up to two separate exact
+passages guided by the public task, totaling at most 4,000 characters per page.
+Keep their separate evidence IDs and source offsets. Never join omitted text
+into one quotation. The document, evidence and serialized-context caps still
+apply; passage selection adds no network or semantic call and does not establish
+support. Default coverage `off` retains prefix excerpts.
 
 The development comparison bridge also has an explicit concurrent-retrieval
 mode. It can batch at most two hosted public queries while overlapping native
