@@ -22,12 +22,13 @@ limit on its fresh case. A compact-citation/direct-planning follow-up recovered
 both on the new held-out topic. It used **12 semantic callbacks** and **268.3s**
 mean regression time, missing the predeclared 11-call/171.8s target. The remaining
 accuracy miss omitted PostgreSQL's default method despite available evidence.
-See [the latest complete results](research-compact-results.md) and
+See [the compact recovery results](research-compact-results.md) and
 [the atomic results](research-atomic-results.md). An interrupted execution and
 one separately frozen infrastructure recovery are preserved; they are not pooled.
 
-The December 8 facet-coverage and retrieval-overlap repair is **pending live
-evaluation**. It keeps individual/model/off/serial defaults unchanged. Its new
+The December 8 facet-coverage and retrieval-overlap repair completed all 20
+executions and independently frozen grades. The joined comparison failed accuracy,
+regression support, timing and semantic-call gates. It keeps individual/model/off/serial defaults unchanged. Its new
 finite contract allows one runtime candidate, three fixed trials of the three
 regression topics in both arms (18 outputs), and one new held-out pair (two
 outputs), for 20 selected outcomes. There are no output-based revisions or
@@ -44,6 +45,41 @@ source, bridge, protocol, helpers, limits and identity mapping before execution;
 freeze all 20 independent scores before joining identities and performance.
 Keep gold, held-out content and the maintainer memory bank outside runtime
 inputs and retrieval. This is a new comparison, preserving every older failure.
+
+The frozen runtime was `6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9` and bridge
+`6b8210ac6c1579c7657f4dba68d5c1687b9cf802`. Candidate trial controller totals
+were **840,348.234 / 727,104.171 / 750,888.437ms**, with median 750,888.437ms
+and zero below threshold. Semantic attempts were **10 / 12 / 12**, so trials 2
+and 3 exceeded the call gate. The first lower count came from failed callbacks
+and absent later stages, not an optimization win. Mean controller time across
+the nine regression executions was **257.6s candidate versus 87.4s original**;
+complete process means were 259.3s and 90.4s. Retain this descriptive comparison
+under its fixed scheduling policy; it does not isolate direct-provider latency.
+
+Software validation recorded 14,147 passing tests and 88.69% coverage above the
+unchanged 81% floor; fixtures and MCP sync passed, with Go unavailable. The
+corrected operational audit passed all 20 records, source/context membership
+and callback fingerprints, retaining 78 attempts, 75 successes and three timeouts
+in one execution. The original audit and auditor-only revision record remain
+preserved; no frozen source, answer, metric or score changed. Operational checks
+do not establish factual quality or independently authenticate publishers.
+
+Regression payloads were 773,436 UTF-8 bytes candidate versus 194,642 original.
+Direct model-provider calls/charges were zero; hosted tokens, subscription/compute,
+tool billing and total transport remain unknown. See the
+[execution and timing record](memory-bank/20261209_execution-and-timing.md) for
+metadata hashes and measured scopes. Candidate recovery was **8/15, 11/15 and
+14/15** versus original **9/15, 11/15 and 13/15**, both **33/45** in aggregate.
+Candidate support was **120/127 (94.5%)**, with seven contradicted assertions,
+versus original **108/113 (95.6%)**. Fresh recovery was candidate **2/5** with
+9/9 supported assertions versus original **1/5**. The strict per-case precision
+check also failed: zero assessable assertions mean precision null, not 100%.
+Two late responses remained unconsumed and the final timed-out extraction had
+no response in the empty candidate execution. One assessor left secondary
+attached targets unverified while checking factual support from primary pages;
+citation counts are unequal-breadth verified lower bounds, with no frozen
+regrading. See the [final comparison](research-facet-results.md). The bounded
+repair failed, and no further live evaluation or default promotion follows.
 
 Keep that failed recall result separate from the older **12-call budget pilot**:
 its cap stopped a schedule that could require 15 semantic callbacks. The later

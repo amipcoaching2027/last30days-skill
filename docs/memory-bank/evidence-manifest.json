@@ -4,9 +4,9 @@
   "measurement_date": "2026-12-06",
   "workspace_root_description": "The workspace containing work/last30days-skill and outputs; raw artifacts are not required to be inside the Git checkout.",
   "memory_boundary": "Maintenance documentation only. Never inject into research/model context or index with gold, held-out cases, credentials or a private corpus.",
-  "source_commit": "a5ad0a923aeaf0d99570c8449fa90975a44b63de",
-  "runtime_commit": "65fcff45df0078afd9a2094e501f0814cf231ddf",
-  "bridge_commit": "095afc516301ba1bf48a07c1f174136f8adcabc3",
+  "source_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
+  "runtime_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
+  "bridge_commit": "6b8210ac6c1579c7657f4dba68d5c1687b9cf802",
   "artifacts": [
     {
       "evidence_id": "E01",
@@ -45,7 +45,7 @@
     },
     {
       "evidence_id": "E06",
-      "description": "last complete comparison",
+      "description": "previous complete compact comparison",
       "workspace_relative_path": "work/compact-restart-evaluation/MEASUREMENTS.json",
       "sha256": "5f2a5298a4b88376203fbca267ab34a1f9295ea395bbfe8b37124029a1efc31e",
       "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
@@ -84,17 +84,158 @@
       "workspace_relative_path": "work/facet-evaluation/TASK-CONTRACT.json",
       "sha256": "87e04aee6cb2ee593b86e96f78ea661aad976cb86f11d0d849f2ef3ada1d97ba",
       "scope": "generic constraints and aggregate acceptance criteria only; no case, answer or held-out content"
+    },
+    {
+      "evidence_id": "E12",
+      "description": "frozen candidate software checks; not quality evidence",
+      "workspace_relative_path": "work/facet-evaluation/SOFTWARE-VALIDATION.json",
+      "sha256": "a67a438569e5ff428103797567f7f905cc5ebdab50835d89266e774f17232a0c",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E13",
+      "description": "corrected operational integrity audit; not quality evidence",
+      "workspace_relative_path": "work/facet-evaluation/OPERATIONAL-AUDIT.v2.json",
+      "sha256": "64b115dd5e81b4223b3acc440e570a8487edc27c7757d75d5798f536109fc25a",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E14",
+      "description": "preserved first audit and auditor-only corrections",
+      "workspace_relative_path": "work/facet-evaluation/audit-revisions-2026-12-09.json",
+      "sha256": "8d53038b8d15e2d0bd27b08279a7132447ef06f4ee5c2f90d436546165006609",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E15",
+      "description": "frozen aggregate operational measurements; report and protocol content not copied",
+      "workspace_relative_path": "work/facet-evaluation/measurements.raw.json",
+      "sha256": "ae7766c6a66d3eca1dc76f1bc2b5c3fbd99e7d28464eec89c26e9c220ed3e8b9",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E16",
+      "description": "twenty normalized report fingerprints; no report contents copied",
+      "workspace_relative_path": "work/facet-evaluation/FINAL-INDEX-FREEZE.json",
+      "sha256": "3dc9ca934de14a7c0933e2e91bad6fb3c67c17145f1d7f75713f3b74bddc79d6",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E17",
+      "description": "predeclared fixed execution metadata; no case or answer text copied",
+      "workspace_relative_path": "work/facet-evaluation/execution-plan.json",
+      "sha256": "5e9017dacc1aafb0ec89136bbd483460763dcdb378618588e63462aca49ea338",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E18",
+      "description": "final joined aggregate measurements; failed bounded evaluation",
+      "workspace_relative_path": "work/facet-evaluation/MEASUREMENTS.json",
+      "sha256": "2be76e547b2bf8699ab4ed109f83aea233509bc64423b1c90477b62fd7e2a997",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E19",
+      "description": "strict per-case precision and citation-assessment limits; no regrading",
+      "workspace_relative_path": "work/facet-evaluation/PROTOCOL-COMPLIANCE.json",
+      "sha256": "685ff4f480c8f3b911ebe76320f3ad9a8a5db470906e34510328994228882fb0",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E20",
+      "description": "aggregate failure diagnosis and unverified hypotheses; no case answers copied",
+      "workspace_relative_path": "work/facet-evaluation/GAP-DIAGNOSIS.metadata.json",
+      "sha256": "a30ef57a83d8bb2559d850b3b788b6d6e44427a94da5495feddb10b5aad388f4",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E21",
+      "description": "all twenty independent grades frozen before identity join; hashes only",
+      "workspace_relative_path": "work/facet-evaluation/FINAL-SCORE-FREEZE.json",
+      "sha256": "3cc02281dd77fad257a514fe24109864088c88c0754cf668266ae94e28ee03d6",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E22",
+      "description": "final result report; aggregate outcomes and case IDs only",
+      "workspace_relative_path": "work/facet-evaluation/RESULTS.md",
+      "sha256": "276242b977c1146713754348db4ed652941e7482d4aaab0e1b13bbcaf9100d85",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
     }
   ],
-  "measurement_date_scope": "E01-E10 describe previous December 6 evidence; E11 is a new December 8 task contract, not a measured result.",
+  "measurement_date_scope": "E01-E10 preserve December 6 ancestry; E11 is the December 8 contract; E12-E17 preserve frozen execution/operational evidence; E18-E22 record the December 9 all-score freeze, joined failed comparison and assessment limitations.",
   "current_repair": {
-    "status": "implemented-awaiting-source-freeze-and-live-evaluation",
-    "source_commit": null,
+    "status": "failed-finite-evaluation",
+    "source_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
+    "bridge_commit": "6b8210ac6c1579c7657f4dba68d5c1687b9cf802",
+    "selected_executions_completed": 20,
+    "normalized_reports_frozen": 20,
     "coverage_mode_default": "off",
     "retrieval_mode_default": "serial",
-    "new_accuracy": null,
-    "new_latency": null,
-    "new_cost": null,
-    "new_data_exposure": null
-  }
+    "new_accuracy": {
+      "candidate_regression_trials": [
+        8,
+        11,
+        14
+      ],
+      "original_regression_trials": [
+        9,
+        11,
+        13
+      ],
+      "facts_possible_each_trial": 15,
+      "candidate_regression_fact_credit": 33,
+      "original_regression_fact_credit": 33,
+      "regression_facts_possible": 45,
+      "candidate_supported_assertions": 120,
+      "candidate_eligible_assertions": 127,
+      "candidate_contradicted_assertions": 7,
+      "original_supported_assertions": 108,
+      "original_eligible_assertions": 113,
+      "candidate_fresh_fact_credit": 2,
+      "original_fresh_fact_credit": 1,
+      "fresh_facts_possible": 5,
+      "candidate_fresh_supported_assertions": 9,
+      "candidate_fresh_eligible_assertions": 9
+    },
+    "regression_candidate_trial_controller_ms": [
+      840348.234,
+      727104.171,
+      750888.437
+    ],
+    "regression_candidate_semantic_attempts": [
+      10,
+      12,
+      12
+    ],
+    "latency_gate": "failed",
+    "semantic_gate": "failed",
+    "quality_gate": "failed",
+    "new_cost": {
+      "direct_model_provider_calls": 0,
+      "direct_model_provider_charge_usd": 0,
+      "hosted_cost_tokens_tool_billing": null
+    },
+    "new_data_exposure": {
+      "candidate_regression_callback_payload_utf8_bytes": 773436,
+      "original_regression_callback_payload_utf8_bytes": 194642,
+      "total_transport_bytes": null
+    },
+    "independent_grades_frozen_before_identity_join": 20,
+    "strict_per_case_precision_gate": "failed; empty answer precision is null",
+    "citation_comparison_limit": "verified lower bounds with unequal verification breadth; one assessor left secondary attached targets unverified; no frozen grade amended",
+    "publication_record": {
+      "workspace_relative_path": "outputs/FACET-RESEARCH-PUBLICATION.json",
+      "type": "dynamic-external-authoritative-pointer",
+      "sha256": null,
+      "status": "created after final source commit; publication and artifact status must be read there, never inferred from this bank",
+      "intended_artifact_locations": [
+        "outputs/facet-research-benchmark",
+        "outputs/last30days-facet-research-class-kit.zip"
+      ]
+    }
+  },
+  "updated_on": "2026-12-09",
+  "prior_published_source_commit": "a5ad0a923aeaf0d99570c8449fa90975a44b63de",
+  "latest_operational_measurement_date": "2026-12-09"
 }

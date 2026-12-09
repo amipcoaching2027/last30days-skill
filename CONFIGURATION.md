@@ -147,8 +147,11 @@ The independent assessment can supersede an extractor's unnecessary follow-up,
 but a question still needs supported, structurally valid claims and no unresolved
 claims before it resolves. The default `off` retains the earlier payload and
 report shape. Enabled reports expose coverage status, validation, reasons and
-missing aspects for each question and round. Live accuracy and speed for this
-option are **pending**.
+missing aspects for each question and round. The frozen 20-output comparison
+failed its accuracy, regression-support, call-count and timing goals: candidate
+trials recovered 8/15, 11/15 and 14/15, with 120/127 supported assertions and 2/5
+fresh recovery. Defaults remain unchanged. See the
+[final comparison](docs/research-facet-results.md) and its assessment limitations.
 
 Experimental batch extraction can return bounded fact groups instead of one
 compound assertion. Each group contains at most six separately cited facts and

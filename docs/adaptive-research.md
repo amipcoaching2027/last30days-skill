@@ -111,8 +111,10 @@ When enabled, reports retain the per-question coverage status, validation,
 missing aspects and reason, plus each round's assessment history. With coverage
 off, earlier payloads and report shapes remain unchanged.
 
-These are implemented interfaces awaiting live comparison. A typed complete
-result is a model assessment, not demonstrated recovery of all expected facts.
+These interfaces were exercised in the frozen 20-output comparison. Software
+checks passed, but accuracy, regression-support, call-count and timing gates
+failed. A typed complete result remains a model assessment; it did not establish
+recovery of all expected facts or universally supported retained assertions.
 
 ### Optional retrieval batching
 
@@ -128,8 +130,10 @@ subprocess retrieval with hosted web acquisition, using at most two queries per
 hosted batch and four logical queries in the comparison. Each query keeps its
 own existing source/tool limits. Native results merge before hosted results in
 input order. Public-page reads remain serial. The installed helper does not
-expose this bridge-only flag. Live latency, accuracy, cost and exposure effects
-are pending; see [benchmark accounting](research-benchmark.md).
+expose this bridge-only flag. Observed quality and performance failed the retained
+gates, and hosted costs/tokens remain unknown. See
+[benchmark accounting](research-benchmark.md) and the
+[December 9 execution evidence](memory-bank/20261209_execution-and-timing.md).
 
 The underlying engine is invoked as an argument-vector subprocess, with
 cookie access and research persistence disabled. Local corpus/private evidence
@@ -260,7 +264,7 @@ and direct-planning follow-up reached 14/15 versus the contemporary original's
 and 268.3s mean regression time missed the retained-speed gate. Its remaining
 PostgreSQL default omission shows that independent fact judgments do not ensure
 complete requested-facet coverage. Individual/model remain defaults; see the
-[latest complete results](research-compact-results.md). The interrupted attempt
+[compact recovery results](research-compact-results.md). The interrupted attempt
 and all earlier failures remain preserved.
 
 The December 8 repair adds optional facet coverage and concurrent acquisition;
@@ -271,7 +275,24 @@ aggregate, with all retained assertions supported, at most 11 semantic callbacks
 per trial, and 5/5 on the new case. The median of three summed controller times
 must be at most 515,442.487ms and at least two of the three totals must fall below
 that threshold. All selected outcomes, including failures, remain in the record;
-no output-based tuning or unplanned rerun is allowed. Results are **pending**.
+no output-based tuning or unplanned rerun is allowed. All 20 executions and
+normalized reports and all 20 independent grades froze before identity join. Candidate
+trial controller totals were 840,348.234, 727,104.171 and 750,888.437ms: all exceeded
+the threshold. Semantic attempts were 10, 12 and 12; the first lower count followed
+failed callbacks rather than a successful schedule reduction. Mean controller
+time was 257.6s candidate versus 87.4s original. The software suite passed 14,147
+tests with 88.69% coverage and the corrected operational audit found zero remaining
+issues. Those checks do not override the failed performance gates or establish
+the independent quality outcome. Candidate fact recovery was 8/15, 11/15 and
+14/15 versus original 9/15, 11/15 and 13/15; both totaled 33/45. Candidate support
+was 120/127 (94.5%), with seven contradicted assertions, versus original 108/113
+(95.6%). Candidate fresh recovery was 2/5 with 9/9 supported assertions versus
+original 1/5. A zero-assertion timed-out answer has null precision, failing the
+strict per-case rule. Citation verification used unequal checking breadth, making
+the verified counts lower bounds rather than a matched citation-rate comparison.
+No grade changed or follow-up evaluation occurred. The bounded repair failed;
+see the [final comparison](research-facet-results.md) and
+[execution evidence](memory-bank/20261209_execution-and-timing.md).
 
 ## Distribution
 

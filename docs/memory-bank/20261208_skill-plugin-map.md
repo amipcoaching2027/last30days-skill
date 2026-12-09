@@ -2,6 +2,7 @@
 title: Skill and plugin applicability for the repair
 date: 2026-12-08
 status: scoped-application
+updated: 2026-12-09
 ---
 
 # Skill and plugin applicability for the repair
@@ -21,6 +22,6 @@ Use capabilities that change the engineering decision or improve its evidence. A
 | XERJ or another index | Not activated | No project instruction requires retrieval/indexing; preserve gold/held-out/private boundaries |
 | Unrelated marketing, health, payment, scheduling plugins | Not activated | No role in the requested software outcome |
 
-The previous measured result was 14/15, 12 semantic callbacks and 268.3s (E06), with zero direct provider API counters and unknown hosted cost/tokens. This map supplies no new accuracy, latency, cost or exposure measurement. See [project brief](20261208_project-brief.md), [decisions](20261208_decisions.md), and [operations](20261208_operations-handoff.md) for the controls the capabilities serve.
+The previous quality-joined result was 14/15, 12 semantic callbacks and 268.3s (E06). The [December 9 record](20261209_execution-and-timing.md) preserves a separate failed bounded evaluation: candidate trials 8/15, 11/15 and 14/15, 120/127 supported assertions, 2/5 fresh recovery, 10/12/12 semantic attempts and failed timing totals. Software and operational checks passed, but using the applicable skills did not establish a solved research workflow. Direct provider API counters/charges remain zero and hosted cost/tokens unknown. This applicability map does not itself validate an outcome. See [project brief](20261208_project-brief.md), [decisions](20261208_decisions.md), and [operations](20261208_operations-handoff.md) for the controls the capabilities serve.
 
 Link candidates: typed judgment design, evidence attribution, finite evaluation and process-lifetime bounds. Keywords: completeness, independent assessment, cost proxy, exposure boundary. Counter-question: would activating another plugin provide necessary evidence, or merely add work and a new data path?

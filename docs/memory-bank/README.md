@@ -1,18 +1,20 @@
 ---
 title: Research repair memory bank
 date: 2026-12-08
-status: under-repair
+updated: 2026-12-09
+status: failed-finite-evaluation
 scope: maintainer-knowledge
 ---
 
 # Research repair memory bank
 
-This is the maintenance record for the class fork's research workflow. It records what was changed, what was measured, and what still fails. The latest complete comparison, measured on December 6, recovered **14/15** regression facts with **12 semantic callbacks** and **268.3s** mean controller time. The requested 15/15 and retained-speed target remains unmet. New repair work began on December 8; its result is not yet established.
+This is the maintenance record for the class fork's research workflow. It records what was changed, what was measured, and what still fails. The December 9 bounded repair finished with all 20 executions and independent grades retained. Candidate regression recovery was **8/15, 11/15 and 14/15** versus original **9/15, 11/15 and 13/15**; both totaled **33/45**. Candidate support was **120/127 (94.5%)**, with seven contradicted assertions. The fresh case reached **2/5** versus original **1/5**. Candidate trial sums were **840,348.234 / 727,104.171 / 750,888.437ms** and semantic attempts **10 / 12 / 12**. The combined target failed. Passing software and integrity checks do not establish a solved research workflow.
 
 Start with the decision you need:
 
 - [Project brief](20261208_project-brief.md): beneficiary, constraints and acceptance evidence.
 - [Current state](20261208_current-state.md): the last verified state and present open work.
+- [December 9 execution evidence](20261209_execution-and-timing.md): frozen software checks, audit corrections, failed quality/performance gates and assessment limits.
 - [Attempt history](20261208_attempt-history.md): every failed or interrupted strategy, with comparable units.
 - [Decisions](20261208_decisions.md): why defaults, evidence boundaries and controls remain separate.
 - [Verified invariants](20261208_verified-invariants.md): software properties supported by tests, with limits.
@@ -24,6 +26,8 @@ Start with the decision you need:
 
 This bank is **not** research input. Do not pass it to the extractor, judgment stages, case agents, source search, library retrieval or an index. It contains no answer key, held-out topic content, credential or private corpus. The skill's user research-memory feature is a separate product surface. Only aggregate evaluation outcomes and generic engineering lessons belong here.
 
-E11 records the new finite task contract: one candidate, three regression trials in both arms and one fresh pair, with all 20 scores frozen before identity join. Implemented opt-in facet and concurrent interfaces await live assessment. The [benchmark reference](../research-benchmark.md) describes the unchanged quotas and new query/callback accounting; it does not claim a measured improvement.
+E11 records the finite task contract: one candidate, three regression trials in both arms and one fresh pair. All 20 scores froze before identity join. E12–E17 record software checks, audit/revision history, raw measurements, normalized-index freeze and execution plan; E18–E22 record final measurements, strict protocol compliance, generic diagnosis, all-score freeze and results. See the [final comparison](../research-facet-results.md) and [benchmark reference](../research-benchmark.md). Older 12/15 → 13/15 → atomic/overflow → interruption → 14/15 phases remain separate.
+
+Publication is recorded separately in the dynamic external ledger `outputs/FACET-RESEARCH-PUBLICATION.json`, created after the final source commit. The intended package destinations are `outputs/facet-research-benchmark` and `outputs/last30days-facet-research-class-kit.zip`. These workspace-relative paths are future publication pointers at this source revision, not verified artifact claims or hashed evidence entries. Read that ledger for final source/remote/artifact hashes; do not infer publication from this bank.
 
 Shareability: this operational summary is suitable for repository review. Full source/evidence artifacts have their own access and integrity records. Link candidates: the protocol, result reports and concurrency solution note. Keywords: requested-facet coverage, typed judgments, callback accounting, context limits. Counter-question: does a faster complete workflow still preserve source support and exposure boundaries on a fresh case?
