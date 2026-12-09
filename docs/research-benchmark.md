@@ -279,3 +279,5 @@ and citation support separately. Include failed/empty runs, actual usage, measur
 latency and unknown costs. Reserve held-out cases for final scoring; preserve
 earlier failed attempts and never tune on held-out answers. A small classroom
 task set cannot establish general superiority.
+
+The [December 9 query repair report](research-query-repair-results.md) records two exposed developer pilots after query preservation. Both recovered 15/15, but neither met support/call/time gates together; the slower context optimization was reverted. No new original-arm final comparison or held-out case followed.

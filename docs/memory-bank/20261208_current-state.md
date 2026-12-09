@@ -2,11 +2,15 @@
 title: Current repair state
 date: 2026-12-08
 updated: 2026-12-09
-status: failed-finite-evaluation
-last_verified_source: 6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9
+status: failed-developer-screening
+last_verified_source: 5447dcd73dabc46d803e35f11e544fa4b1f54ab1
 ---
 
 # Current repair state
+
+The latest authorized query repair is complete as a bounded developer investigation, with the project target **unmet**. [The current record](20261209_query-repair.md) preserves both three-case pilots: 15/15 facts each; 53/54 support, 10 calls, 601,665.955ms for query preservation; 59/59 support, 12 calls, 730,425.158ms for the reverted context candidate. No final comparison or new held-out case followed failed readiness. Retained code passed 14,157 tests with 88.70% coverage and the 200-file package check. The final source/publication pointer is `outputs/QUERY-REPAIR-PUBLICATION.json`, created after documentation commit; do not infer its state here.
+
+## Preceding completed facet phase
 
 The starting publication for the renewed repair was draft [PR #1](https://github.com/amipcoaching2027/last30days-skill/pull/1), source `a5ad0a9`. Its December 6 comparison failed the combined target: optimized 14/15, 12 semantic callbacks, 268.3s mean versus original 9/15, 3 semantic callbacks and 81.9s mean. Both recovered 5/5 on that phase's fresh case. No default promotion, release or merge followed. New publication status is recorded separately in the external ledger below.
 

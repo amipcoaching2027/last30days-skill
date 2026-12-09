@@ -188,8 +188,9 @@ later extraction and gap-first follow-up queries, never as facts. An independent
 complete result can supersede an unnecessary extractor follow-up, while the
 existing claim and attribution requirements still apply. Enabled reports retain
 coverage status, validation, missing aspects and reasons; preserve them in any
-summary. This adds no model stage or budget. Its live comparison is pending and
-does not justify changing the default or claiming exhaustive coverage.
+summary. This adds no model stage or budget. Its prior live comparison and
+subsequent developer screening failed combined acceptance gates; do not change
+the default or claim exhaustive coverage.
 
 The development comparison bridge also has an explicit concurrent-retrieval
 mode. It can batch at most two hosted public queries while overlapping native

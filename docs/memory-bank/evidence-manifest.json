@@ -4,9 +4,9 @@
   "measurement_date": "2026-12-06",
   "workspace_root_description": "The workspace containing work/last30days-skill and outputs; raw artifacts are not required to be inside the Git checkout.",
   "memory_boundary": "Maintenance documentation only. Never inject into research/model context or index with gold, held-out cases, credentials or a private corpus.",
-  "source_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
-  "runtime_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
-  "bridge_commit": "6b8210ac6c1579c7657f4dba68d5c1687b9cf802",
+  "source_commit": "5447dcd73dabc46d803e35f11e544fa4b1f54ab1",
+  "runtime_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+  "bridge_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
   "artifacts": [
     {
       "evidence_id": "E01",
@@ -161,10 +161,135 @@
       "workspace_relative_path": "work/facet-evaluation/RESULTS.md",
       "sha256": "276242b977c1146713754348db4ed652941e7482d4aaab0e1b13bbcaf9100d85",
       "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E23",
+      "description": "bounded contract",
+      "workspace_relative_path": "work/success-repair/TASK-CONTRACT.md",
+      "sha256": "37642bf3f1288c06dad895bc53a2f9d804201785bc1381bab59ff53c2977e654",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E24",
+      "description": "two exposed developer pilot measurements",
+      "workspace_relative_path": "work/success-repair/MEASUREMENTS.json",
+      "sha256": "e58f43afd37110aa69758c504b707feedda5037c1871e7ee1b0fe956a478384b",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E25",
+      "description": "six-run operational integrity audit",
+      "workspace_relative_path": "work/success-repair/OPERATIONAL-AUDIT.json",
+      "sha256": "f379f56bf5f89086715acaf0787f91d5af67db13bf1a9e68914869d508f470bd",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E26",
+      "description": "first pilot independent grade freeze",
+      "workspace_relative_path": "work/success-repair/pilot/iteration1/assessment/FREEZE.json",
+      "sha256": "0f880399558d3fdefabc0e47e5a49efbffb6ae4b1eb079c8dc2d5cb950d38384",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E27",
+      "description": "second pilot independent grade freeze",
+      "workspace_relative_path": "work/success-repair/pilot/iteration2/assessment/FREEZE.json",
+      "sha256": "489527bebb5e30657a8ef3bba75414f173c79c7cb742095641b61f92156babd3",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E28",
+      "description": "retained code software checks",
+      "workspace_relative_path": "work/success-repair/RETAINED-SOFTWARE-VALIDATION.json",
+      "sha256": "f9cc9b2c83cab4c57171df4d6f6782702f9fcb0a3b46b49fee2f239b90c3ff58",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E29",
+      "description": "rejected optimization decision",
+      "workspace_relative_path": "work/success-repair/OPTIMIZATION-DECISION.json",
+      "sha256": "b3383fbd4f83f6b22ec3d4cbb7fcfd3b4d54eb44ac4bbcccb51672227e3fee9a",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E30",
+      "description": "full developer result report",
+      "workspace_relative_path": "work/success-repair/RESULTS.md",
+      "sha256": "880d06fbce283eac0921937a26ef0eaca28d5e2e665a7c86091543ddb3fe9244",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E31",
+      "description": "bounded selector review resolution",
+      "workspace_relative_path": "work/success-repair/iteration2-review-resolution.md",
+      "sha256": "d8f75acc75b68dca27361c7ff02eb636779cb67995f714799600ffa12d03b4b7",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
     }
   ],
-  "measurement_date_scope": "E01-E10 preserve December 6 ancestry; E11 is the December 8 contract; E12-E17 preserve frozen execution/operational evidence; E18-E22 record the December 9 all-score freeze, joined failed comparison and assessment limitations.",
+  "measurement_date_scope": "E01-E10 preserve December 6 ancestry; E11 is the December 8 contract; E12-E17 preserve frozen execution/operational evidence; E18-E22 record the December 9 all-score freeze, joined failed comparison and assessment limitations. E23-E31 record the separately bounded December 9 query-repair developer pilots, not a new final comparison.",
   "current_repair": {
+    "status": "failed-developer-screening",
+    "retained_query_fix_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+    "rejected_candidate_commit": "1959f4db051aed8fe0bab96dfa7555a24e4b9945",
+    "revert_commit": "5447dcd73dabc46d803e35f11e544fa4b1f54ab1",
+    "pilots": [
+      {
+        "iteration": 1,
+        "source_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+        "facts": 15,
+        "supported": 53,
+        "assertions": 54,
+        "attached_verified": 50,
+        "semantic_calls": 10,
+        "controller_sum_ms": 601665.9550000001,
+        "controller_mean_ms": 200555.31833333336,
+        "gates": {
+          "complete_facts": true,
+          "every_case_supported": false,
+          "call_gate": true,
+          "time_gate": false,
+          "ready": false
+        },
+        "scoring_sha256": "9e13f88ccdeb2e276fa1806e589dc4f8f0ee7b66a85c420b0ce15e23b035cf9b",
+        "all_three_grades_frozen_before_gate_join": true
+      },
+      {
+        "iteration": 2,
+        "source_commit": "1959f4db051aed8fe0bab96dfa7555a24e4b9945",
+        "facts": 15,
+        "supported": 59,
+        "assertions": 59,
+        "attached_verified": 57,
+        "semantic_calls": 12,
+        "controller_sum_ms": 730425.158,
+        "controller_mean_ms": 243475.05266666668,
+        "gates": {
+          "complete_facts": true,
+          "every_case_supported": true,
+          "call_gate": false,
+          "time_gate": false,
+          "ready": false
+        },
+        "scoring_sha256": "637ab5818c0a245338f152b0a1d572ab040289b4825e4c43d18574a400c8671f",
+        "all_three_grades_frozen_before_gate_join": true
+      }
+    ],
+    "selected_runs_completed": 6,
+    "final_comparison_runs": 0,
+    "fresh_heldout_authored": false,
+    "retained_tests": 14157,
+    "retained_coverage_percent": 88.7,
+    "publication_record": {
+      "workspace_relative_path": "outputs/QUERY-REPAIR-PUBLICATION.json",
+      "type": "dynamic-external-authoritative-pointer",
+      "sha256": null,
+      "status": "Read after final source commit; not a build claim at this revision."
+    }
+  },
+  "updated_on": "2026-12-09",
+  "prior_published_source_commit": "abdbf465229450742aa253060b2f89090727adba",
+  "latest_operational_measurement_date": "2026-12-09",
+  "prior_facet_repair": {
     "status": "failed-finite-evaluation",
     "source_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
     "bridge_commit": "6b8210ac6c1579c7657f4dba68d5c1687b9cf802",
@@ -235,7 +360,5 @@
       ]
     }
   },
-  "updated_on": "2026-12-09",
-  "prior_published_source_commit": "a5ad0a923aeaf0d99570c8449fa90975a44b63de",
-  "latest_operational_measurement_date": "2026-12-09"
+  "source_commit_scope": "Retained code before final documentation; full final source/artifacts/remote verified only in external QUERY-REPAIR-PUBLICATION ledger."
 }
