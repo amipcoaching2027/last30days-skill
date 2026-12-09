@@ -1,0 +1,502 @@
+{
+  "schema_version": 1,
+  "recorded_on": "2026-12-08",
+  "measurement_date": "2026-12-06",
+  "workspace_root_description": "The workspace containing work/last30days-skill and outputs; raw artifacts are not required to be inside the Git checkout.",
+  "memory_boundary": "Maintenance documentation only. Never inject into research/model context or index with gold, held-out cases, credentials or a private corpus.",
+  "source_commit": "8378d231795485a9e9f74bbc3586440e2c3cf159",
+  "runtime_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+  "bridge_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+  "artifacts": [
+    {
+      "evidence_id": "E01",
+      "description": "first frozen batch comparison",
+      "workspace_relative_path": "work/optimization-benchmark/MEASUREMENTS.json",
+      "sha256": "93ae8923dd28231a0a9e0033fba975df8178f4dc31d568761dd0b92a2419045d",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E02",
+      "description": "gap-retention repair",
+      "workspace_relative_path": "work/optimization-benchmark/repair-evaluation/MEASUREMENTS.json",
+      "sha256": "5b50a489d248a372ebbfe281127dc6fed84db296411131208ca88de83d3f5cc2",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E03",
+      "description": "atomic-fact comparison",
+      "workspace_relative_path": "work/atomic-evaluation/MEASUREMENTS.json",
+      "sha256": "4b84c89b0a8dddf93b5afa7e9d5bd998d1251ea5ce79924d79331b29e549169d",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E04",
+      "description": "interrupted execution record",
+      "workspace_relative_path": "work/compact-evaluation/INTERRUPTION.json",
+      "sha256": "9e81cc843b33e64d88a30f4d4e62d64519519b888274286b5b218eae9428093f",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E05",
+      "description": "adverse timing bound",
+      "workspace_relative_path": "work/compact-evaluation/PARTIAL-TIMING-BOUND.json",
+      "sha256": "f87a5ef2ef1e8e31917a71b5042d3457e9448bb298b62405951c0bd191b6e3ed",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E06",
+      "description": "previous complete compact comparison",
+      "workspace_relative_path": "work/compact-restart-evaluation/MEASUREMENTS.json",
+      "sha256": "5f2a5298a4b88376203fbca267ab34a1f9295ea395bbfe8b37124029a1efc31e",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E07",
+      "description": "all-eight score freeze metadata",
+      "workspace_relative_path": "work/compact-restart-evaluation/FINAL-SCORE-FREEZE.json",
+      "sha256": "2cb5f4cda0bd8042aca8e84dbfd5405469214e668963f6c1602180337c78ccd3",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E08",
+      "description": "callback, source and timing integrity audit",
+      "workspace_relative_path": "work/compact-restart-evaluation/operational-audit.json",
+      "sha256": "5e8ad1672eb141ae60f91601b81c0256ab602f2218fba12d7d4b8233319e6adf",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E09",
+      "description": "offline citation-encoding regression",
+      "workspace_relative_path": "work/compact-restart-evaluation/context-replay.json",
+      "sha256": "f8132d5dd6713a5ec691a654217df239bafd14a4d5abf461087f76c7f90eff47",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E10",
+      "description": "published source/artifact verification",
+      "workspace_relative_path": "outputs/COMPOUND-CLAIM-PUBLICATION.json",
+      "sha256": "6488aa723ed53fadc060a6b91806df114dea22b5899b5cd19938fb967ea02152",
+      "scope": "metadata or aggregate evidence pointer only; no answer-key or held-out content copied"
+    },
+    {
+      "evidence_id": "E11",
+      "description": "new finite repair task contract; not a result or answer key",
+      "workspace_relative_path": "work/facet-evaluation/TASK-CONTRACT.json",
+      "sha256": "87e04aee6cb2ee593b86e96f78ea661aad976cb86f11d0d849f2ef3ada1d97ba",
+      "scope": "generic constraints and aggregate acceptance criteria only; no case, answer or held-out content"
+    },
+    {
+      "evidence_id": "E12",
+      "description": "frozen candidate software checks; not quality evidence",
+      "workspace_relative_path": "work/facet-evaluation/SOFTWARE-VALIDATION.json",
+      "sha256": "a67a438569e5ff428103797567f7f905cc5ebdab50835d89266e774f17232a0c",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E13",
+      "description": "corrected operational integrity audit; not quality evidence",
+      "workspace_relative_path": "work/facet-evaluation/OPERATIONAL-AUDIT.v2.json",
+      "sha256": "64b115dd5e81b4223b3acc440e570a8487edc27c7757d75d5798f536109fc25a",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E14",
+      "description": "preserved first audit and auditor-only corrections",
+      "workspace_relative_path": "work/facet-evaluation/audit-revisions-2026-12-09.json",
+      "sha256": "8d53038b8d15e2d0bd27b08279a7132447ef06f4ee5c2f90d436546165006609",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E15",
+      "description": "frozen aggregate operational measurements; report and protocol content not copied",
+      "workspace_relative_path": "work/facet-evaluation/measurements.raw.json",
+      "sha256": "ae7766c6a66d3eca1dc76f1bc2b5c3fbd99e7d28464eec89c26e9c220ed3e8b9",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E16",
+      "description": "twenty normalized report fingerprints; no report contents copied",
+      "workspace_relative_path": "work/facet-evaluation/FINAL-INDEX-FREEZE.json",
+      "sha256": "3dc9ca934de14a7c0933e2e91bad6fb3c67c17145f1d7f75713f3b74bddc79d6",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E17",
+      "description": "predeclared fixed execution metadata; no case or answer text copied",
+      "workspace_relative_path": "work/facet-evaluation/execution-plan.json",
+      "sha256": "5e9017dacc1aafb0ec89136bbd483460763dcdb378618588e63462aca49ea338",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out topic content or factual answers copied"
+    },
+    {
+      "evidence_id": "E18",
+      "description": "final joined aggregate measurements; failed bounded evaluation",
+      "workspace_relative_path": "work/facet-evaluation/MEASUREMENTS.json",
+      "sha256": "2be76e547b2bf8699ab4ed109f83aea233509bc64423b1c90477b62fd7e2a997",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E19",
+      "description": "strict per-case precision and citation-assessment limits; no regrading",
+      "workspace_relative_path": "work/facet-evaluation/PROTOCOL-COMPLIANCE.json",
+      "sha256": "685ff4f480c8f3b911ebe76320f3ad9a8a5db470906e34510328994228882fb0",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E20",
+      "description": "aggregate failure diagnosis and unverified hypotheses; no case answers copied",
+      "workspace_relative_path": "work/facet-evaluation/GAP-DIAGNOSIS.metadata.json",
+      "sha256": "a30ef57a83d8bb2559d850b3b788b6d6e44427a94da5495feddb10b5aad388f4",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E21",
+      "description": "all twenty independent grades frozen before identity join; hashes only",
+      "workspace_relative_path": "work/facet-evaluation/FINAL-SCORE-FREEZE.json",
+      "sha256": "3cc02281dd77fad257a514fe24109864088c88c0754cf668266ae94e28ee03d6",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E22",
+      "description": "final result report; aggregate outcomes and case IDs only",
+      "workspace_relative_path": "work/facet-evaluation/RESULTS.md",
+      "sha256": "276242b977c1146713754348db4ed652941e7482d4aaab0e1b13bbcaf9100d85",
+      "scope": "maintenance metadata or aggregate pointer only; no answer keys, held-out subject content or factual answers copied"
+    },
+    {
+      "evidence_id": "E23",
+      "description": "bounded contract",
+      "workspace_relative_path": "work/success-repair/TASK-CONTRACT.md",
+      "sha256": "37642bf3f1288c06dad895bc53a2f9d804201785bc1381bab59ff53c2977e654",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E24",
+      "description": "two exposed developer pilot measurements",
+      "workspace_relative_path": "work/success-repair/MEASUREMENTS.json",
+      "sha256": "e58f43afd37110aa69758c504b707feedda5037c1871e7ee1b0fe956a478384b",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E25",
+      "description": "six-run operational integrity audit",
+      "workspace_relative_path": "work/success-repair/OPERATIONAL-AUDIT.json",
+      "sha256": "f379f56bf5f89086715acaf0787f91d5af67db13bf1a9e68914869d508f470bd",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E26",
+      "description": "first pilot independent grade freeze",
+      "workspace_relative_path": "work/success-repair/pilot/iteration1/assessment/FREEZE.json",
+      "sha256": "0f880399558d3fdefabc0e47e5a49efbffb6ae4b1eb079c8dc2d5cb950d38384",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E27",
+      "description": "second pilot independent grade freeze",
+      "workspace_relative_path": "work/success-repair/pilot/iteration2/assessment/FREEZE.json",
+      "sha256": "489527bebb5e30657a8ef3bba75414f173c79c7cb742095641b61f92156babd3",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E28",
+      "description": "retained code software checks",
+      "workspace_relative_path": "work/success-repair/RETAINED-SOFTWARE-VALIDATION.json",
+      "sha256": "f9cc9b2c83cab4c57171df4d6f6782702f9fcb0a3b46b49fee2f239b90c3ff58",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E29",
+      "description": "rejected optimization decision",
+      "workspace_relative_path": "work/success-repair/OPTIMIZATION-DECISION.json",
+      "sha256": "b3383fbd4f83f6b22ec3d4cbb7fcfd3b4d54eb44ac4bbcccb51672227e3fee9a",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E30",
+      "description": "full developer result report",
+      "workspace_relative_path": "work/success-repair/RESULTS.md",
+      "sha256": "880d06fbce283eac0921937a26ef0eaca28d5e2e665a7c86091543ddb3fe9244",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E31",
+      "description": "bounded selector review resolution",
+      "workspace_relative_path": "work/success-repair/iteration2-review-resolution.md",
+      "sha256": "d8f75acc75b68dca27361c7ff02eb636779cb67995f714799600ffa12d03b4b7",
+      "scope": "Maintenance aggregate or integrity pointer only; no keys, expected facts or held-out content copied."
+    },
+    {
+      "evidence_id": "E32",
+      "description": "bounded task contract",
+      "workspace_relative_path": "work/support-repair/TASK-CONTRACT.md",
+      "sha256": "7cbe746aee5a49be773cb38492ca8295f2d910ba80a9f6fb86ff8613506347f1",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E33",
+      "description": "candidate source freeze",
+      "workspace_relative_path": "work/support-repair/SOURCE-FREEZE.json",
+      "sha256": "002679ed496b1b6e244e5eb55d033f9d694df27f0a026a2a4011c391225c8f93",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E34",
+      "description": "fixed20-output execution protocol",
+      "workspace_relative_path": "work/support-repair/execution-plan.json",
+      "sha256": "0a20702f6278f2fc8b2385e2da3d449e42555eb4985b3626f7522d271ad6e4e9",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E35",
+      "description": "evaluated candidate software checks",
+      "workspace_relative_path": "work/support-repair/SOFTWARE-VALIDATION.json",
+      "sha256": "b0fe5be00d36fadfe76d5de4bffdeab4b2006a614f6c4b22b20b73dd1bd598a9",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E36",
+      "description": "all20 independent score freeze",
+      "workspace_relative_path": "work/support-repair/FINAL-SCORE-FREEZE.json",
+      "sha256": "3af3045338f2fec707b53ab72c2849e8562cca8a0ca8e1647db0287f9a1f3259",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E37",
+      "description": "joined comparison including every selected outcome",
+      "workspace_relative_path": "work/support-repair/MEASUREMENTS.json",
+      "sha256": "0afb3a31b1594d5aa6bef23684faa7d7a665d48998c2193e41dc3c811ed64f00",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E38",
+      "description": "independent operational audit",
+      "workspace_relative_path": "work/support-repair/AUDIT.json",
+      "sha256": "0a36cfce56aa3d5231cbf971ad2a72b77868734671bb777557b49a4400d2830b",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E39",
+      "description": "generic failure diagnosis metadata",
+      "workspace_relative_path": "work/support-repair/GAP-DIAGNOSIS.metadata.json",
+      "sha256": "d8694593af6b5385374de8a8a66d917a26f3f72e8a8f4398aec6d6e463648ab3",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E40",
+      "description": "candidate rejection and rollback decision",
+      "workspace_relative_path": "work/support-repair/OPTIMIZATION-DECISION.json",
+      "sha256": "883c34f6141097c7ba388e6fef15c1a5c809d1d6ceafdaeb532bae5cf06bbd3d",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E41",
+      "description": "restored-code software checks",
+      "workspace_relative_path": "work/support-repair/RETAINED-SOFTWARE-VALIDATION.json",
+      "sha256": "d2e226a18766a6ad3f0b3b68b92c10918a20ca328dfb8595979e97b1581b1286",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E42",
+      "description": "full result and disposition",
+      "workspace_relative_path": "work/support-repair/RESULTS.md",
+      "sha256": "6a269b074a2cb8ce9f818b9259b1e606b6215ae9e57ef8aad2a3886ed1840452",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    },
+    {
+      "evidence_id": "E43",
+      "description": "compact aggregate comparison and cost limits",
+      "workspace_relative_path": "work/support-repair/SUMMARY.json",
+      "sha256": "133f5932d387439fa2176845ee20b0100675a40b502023cf9f170ace6f31642e",
+      "scope": "Maintenance metadata, generic mechanism or aggregate evidence pointer only; no expected facts, keys or held-out subject content copied."
+    }
+  ],
+  "measurement_date_scope": "E01-E10 preserve December 6 ancestry; E11 is the December 8 contract; E12-E17 preserve frozen execution/operational evidence; E18-E22 record the December 9 all-score freeze, joined failed comparison and assessment limitations. E23-E31 record the separately bounded December 9 query-repair developer pilots, not a new final comparison. E32-E43 record the separate December9 one-candidate20-output support/call comparison and its rejection/rollback.",
+  "current_repair": {
+    "status": "failed-finite-evaluation-reverted",
+    "evaluated_candidate_commit": "bb7a5d01864eafd7605114b80f4095949ef3604c",
+    "starting_commit": "2e0fc254f0f3ad903634c0edab81ee45445425de",
+    "revert_commit": "8378d231795485a9e9f74bbc3586440e2c3cf159",
+    "revert_tree_equals_starting_tree": true,
+    "selected_runs_completed": 20,
+    "all_scores_frozen_before_identity_join": true,
+    "new_live_developer_pilots": 0,
+    "candidate_regression_facts": [
+      14,
+      14,
+      11
+    ],
+    "original_regression_facts": [
+      10,
+      9,
+      9
+    ],
+    "candidate_supported_assertions": 110,
+    "candidate_eligible_assertions": 113,
+    "candidate_semantic_calls": [
+      12,
+      12,
+      10
+    ],
+    "candidate_followup_cases": [
+      3,
+      3,
+      2
+    ],
+    "candidate_controller_trial_sum_ms": [
+      771859.702,
+      649634.86,
+      648688.921
+    ],
+    "candidate_mean_controller_ms": 230020.387,
+    "original_mean_controller_ms": 79932.41722222223,
+    "fresh_fact_credit": {
+      "candidate": 2,
+      "original": 2,
+      "possible": 5
+    },
+    "candidate_tests": 14159,
+    "retained_tests": 14157,
+    "coverage_percent": 88.7,
+    "retained_code_benchmarked_in_this_phase": false,
+    "publication_record": {
+      "workspace_relative_path": "outputs/SUPPORT-REPAIR-PUBLICATION.json",
+      "type": "dynamic-external-authoritative-pointer",
+      "sha256": null,
+      "status": "Read after final source commit; not a build or remote claim at this revision."
+    }
+  },
+  "updated_on": "2026-12-09",
+  "prior_published_source_commit": "2e0fc254f0f3ad903634c0edab81ee45445425de",
+  "latest_operational_measurement_date": "2026-12-09",
+  "prior_facet_repair": {
+    "status": "failed-finite-evaluation",
+    "source_commit": "6e6c1374c7c2fbfa47de5ac5b7869b4f7fb58ce9",
+    "bridge_commit": "6b8210ac6c1579c7657f4dba68d5c1687b9cf802",
+    "selected_executions_completed": 20,
+    "normalized_reports_frozen": 20,
+    "coverage_mode_default": "off",
+    "retrieval_mode_default": "serial",
+    "new_accuracy": {
+      "candidate_regression_trials": [
+        8,
+        11,
+        14
+      ],
+      "original_regression_trials": [
+        9,
+        11,
+        13
+      ],
+      "facts_possible_each_trial": 15,
+      "candidate_regression_fact_credit": 33,
+      "original_regression_fact_credit": 33,
+      "regression_facts_possible": 45,
+      "candidate_supported_assertions": 120,
+      "candidate_eligible_assertions": 127,
+      "candidate_contradicted_assertions": 7,
+      "original_supported_assertions": 108,
+      "original_eligible_assertions": 113,
+      "candidate_fresh_fact_credit": 2,
+      "original_fresh_fact_credit": 1,
+      "fresh_facts_possible": 5,
+      "candidate_fresh_supported_assertions": 9,
+      "candidate_fresh_eligible_assertions": 9
+    },
+    "regression_candidate_trial_controller_ms": [
+      840348.234,
+      727104.171,
+      750888.437
+    ],
+    "regression_candidate_semantic_attempts": [
+      10,
+      12,
+      12
+    ],
+    "latency_gate": "failed",
+    "semantic_gate": "failed",
+    "quality_gate": "failed",
+    "new_cost": {
+      "direct_model_provider_calls": 0,
+      "direct_model_provider_charge_usd": 0,
+      "hosted_cost_tokens_tool_billing": null
+    },
+    "new_data_exposure": {
+      "candidate_regression_callback_payload_utf8_bytes": 773436,
+      "original_regression_callback_payload_utf8_bytes": 194642,
+      "total_transport_bytes": null
+    },
+    "independent_grades_frozen_before_identity_join": 20,
+    "strict_per_case_precision_gate": "failed; empty answer precision is null",
+    "citation_comparison_limit": "verified lower bounds with unequal verification breadth; one assessor left secondary attached targets unverified; no frozen grade amended",
+    "publication_record": {
+      "workspace_relative_path": "outputs/FACET-RESEARCH-PUBLICATION.json",
+      "type": "dynamic-external-authoritative-pointer",
+      "sha256": null,
+      "status": "created after final source commit; publication and artifact status must be read there, never inferred from this bank",
+      "intended_artifact_locations": [
+        "outputs/facet-research-benchmark",
+        "outputs/last30days-facet-research-class-kit.zip"
+      ]
+    }
+  },
+  "source_commit_scope": "Restored code before final docs; full final source/remote/artifact verification only in external SUPPORT-REPAIR-PUBLICATION ledger.",
+  "prior_query_repair": {
+    "status": "failed-developer-screening",
+    "retained_query_fix_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+    "rejected_candidate_commit": "1959f4db051aed8fe0bab96dfa7555a24e4b9945",
+    "revert_commit": "5447dcd73dabc46d803e35f11e544fa4b1f54ab1",
+    "pilots": [
+      {
+        "iteration": 1,
+        "source_commit": "fe991a0609a470681a417228d84c6bd40c92c38e",
+        "facts": 15,
+        "supported": 53,
+        "assertions": 54,
+        "attached_verified": 50,
+        "semantic_calls": 10,
+        "controller_sum_ms": 601665.9550000001,
+        "controller_mean_ms": 200555.31833333336,
+        "gates": {
+          "complete_facts": true,
+          "every_case_supported": false,
+          "call_gate": true,
+          "time_gate": false,
+          "ready": false
+        },
+        "scoring_sha256": "9e13f88ccdeb2e276fa1806e589dc4f8f0ee7b66a85c420b0ce15e23b035cf9b",
+        "all_three_grades_frozen_before_gate_join": true
+      },
+      {
+        "iteration": 2,
+        "source_commit": "1959f4db051aed8fe0bab96dfa7555a24e4b9945",
+        "facts": 15,
+        "supported": 59,
+        "assertions": 59,
+        "attached_verified": 57,
+        "semantic_calls": 12,
+        "controller_sum_ms": 730425.158,
+        "controller_mean_ms": 243475.05266666668,
+        "gates": {
+          "complete_facts": true,
+          "every_case_supported": true,
+          "call_gate": false,
+          "time_gate": false,
+          "ready": false
+        },
+        "scoring_sha256": "637ab5818c0a245338f152b0a1d572ab040289b4825e4c43d18574a400c8671f",
+        "all_three_grades_frozen_before_gate_join": true
+      }
+    ],
+    "selected_runs_completed": 6,
+    "final_comparison_runs": 0,
+    "fresh_heldout_authored": false,
+    "retained_tests": 14157,
+    "retained_coverage_percent": 88.7,
+    "publication_record": {
+      "workspace_relative_path": "outputs/QUERY-REPAIR-PUBLICATION.json",
+      "type": "dynamic-external-authoritative-pointer",
+      "sha256": null,
+      "status": "Read after final source commit; not a build claim at this revision."
+    }
+  }
+}

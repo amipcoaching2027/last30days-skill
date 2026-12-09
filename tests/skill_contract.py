@@ -14,7 +14,7 @@ ROUTES = {
     "Trending/discovery intent": ("discovery",),
     "Ordinary topic research or source-health diagnosis": ("research-runbook",),
     "Before synthesizing ordinary or comparison research": ("synthesis",),
-    "Evidence packet, claim ledger, or citation-audit intent": ("agent-mode",),
+    "Evidence packet, claim ledger, citation-audit, or adaptive investigation intent": ("agent-mode",),
     "Explicit comparison intent": ("comparison",),
     "--competitors mode": ("competitors", "comparison"),
     "Hiring intent or an engine ## Hiring Signals, ## Jobs Digest or ## Patent Digest block": (

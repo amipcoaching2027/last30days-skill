@@ -23,6 +23,16 @@ Agent Skills package for researching any topic across Reddit, X, YouTube, and we
 - README and PR examples show `/last30days <topic>` first. Direct CLI invocation (`python3 scripts/last30days.py ...`) is a fallback for scripting, cron, and dev-time engine testing; label it as such, never as the primary path.
 - Slash commands don't pass shell mechanics through. `/last30days OpenClaw --emit=html | pbcopy` is invalid in any harness — either use the slash form (no flags or pipes; let the model translate user intent into engine flags) or use the direct CLI form (full `python3 ...` with explicit flags and a real shell).
 
+## Engineering memory
+
+For this class fork's adaptive-research work, start with
+[the maintainer memory index](docs/memory-bank/README.md) and its current-state
+and evidence pointers before making assumptions about a previous result.
+This is engineering documentation, never runtime research context or an indexing
+corpus. Keep answer keys and held-out content out of it; preserve frozen keys,
+protocols, failures and scores. Test and evaluation evidence, rather than memory
+prose alone, is required to establish a fix.
+
 ## Commands
 ```bash
 # Dev/fallback: direct engine invocation (scripting, cron, or engine testing only).

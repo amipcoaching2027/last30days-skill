@@ -87,6 +87,140 @@ Every completed research pass writes a structured `last-report.json` cache besid
 
 ---
 
+## Adaptive research helper
+
+Opt in through the skill with an ordinary-topic request such as
+`/last30days AI coding agents — adaptive investigation with targeted follow-ups`.
+The skill reads its adaptive procedure in
+[agent mode](skills/last30days/references/agent-mode.md). The helper orchestrates
+the installed engine; it is distinct from the ordinary engine's
+`--deep-research` provider-source flag and the existing MCP `research` tool.
+
+For development and scripting only:
+
+```bash
+python3 skills/last30days/scripts/research_agent.py "your research topic" --emit markdown
+python3 skills/last30days/scripts/research_agent.py --demo --emit json
+```
+
+| Helper flag | Default / behavior |
+|---|---|
+| `--emit {json,markdown}` | JSON audit report by default; Markdown adds readable citations and unresolved questions. |
+| `--provider {auto,gemini,openai,xai,openrouter}` | Existing configured reasoning provider; no new credential store. |
+| `--model` | Override the selected provider's existing planner model pin. |
+| `--max-rounds` | 3 investigation rounds. |
+| `--max-searches` | 6 engine search attempts, including failed attempts. |
+| `--max-model-calls` | 24 controller model attempts; retrieval's own calls are separate. |
+| `--judgment-mode {batch,individual}` | `individual` by default: one contextual judgment call per eligible claim. Experimental `batch` is an explicit opt-in, with at most one `judge_batch` call per round with eligible claims. |
+| `--coverage-mode {off,facets}` | `off` by default. Explicit `facets` requires `--judgment-mode batch` and requests independent per-question completeness results in the existing `judge_batch` call. It adds no semantic stage or budget. |
+| `--planning-mode {model,direct}` | `model` by default. Explicit `direct` seeds one question from the unchanged user topic and uses its stripped first 1,000 characters as the initial public query, without a planning model call. The report records query truncation; source and follow-up limits stay unchanged. |
+| `--max-documents` | 8 public-page read attempts. |
+| `--max-seconds` | 180-second controller deadline; subprocess cleanup may add bounded overhead. |
+| `--search` | Optional ordinary engine source filter. |
+| `--no-page-reading` | Skip the additional Jina reader requests. |
+| `--output` | Save the selected artifact to the supplied path. |
+| `--demo` | Explicit offline synthetic demonstration; never uses live provider configuration. |
+
+Both judgment modes use the same search, page-read, model-call, evidence and
+context limits. A batch returns a separate claim ID, typed verdict and reason
+for each assessed claim; it does not replace the claim ledger with one overall
+verdict. Missing judgments remain `insufficient_evidence`. Unknown or duplicate
+claim IDs and malformed verdicts cannot promote claims to supported. Context
+fitting preserves the cited spans for all claims in a batch and records omitted
+uncited evidence. If required context cannot fit or a limit blocks judgment,
+claims remain unresolved; no extra individual calls are made as a fallback.
+
+With `--coverage-mode facets`, the batch response also contains exactly one
+`{question_id, status, missing_aspects, reason}` result for every known question.
+The status is `complete`, `incomplete`, or `insufficient_evidence`. A complete
+result has no missing aspects; either other status lists one to eight nonempty
+aspects, each at most 500 characters. The reason is nonempty and at most 1,000
+characters. Missing, duplicate, unknown, malformed or oversized coverage results
+leave the questions unresolved; gaps are never silently truncated. Independently
+valid claim verdicts survive invalid coverage data. Completeness cannot approve
+a claim or bypass its citation and support checks.
+
+Facet assessment uses the full unchanged topic, including in model-planning
+mode. Missing aspects reach the next extraction as task requirements and lead
+bounded follow-up queries, with the gap placed before the existing query seed.
+The independent assessment can supersede an extractor's unnecessary follow-up,
+but a question still needs supported, structurally valid claims and no unresolved
+claims before it resolves. The default `off` retains the earlier payload and
+report shape. Enabled reports expose coverage status, validation, reasons and
+missing aspects for each question and round. The frozen 20-output comparison
+failed its accuracy, regression-support, call-count and timing goals: candidate
+trials recovered 8/15, 11/15 and 14/15, with 120/127 supported assertions and 2/5
+fresh recovery. Defaults remain unchanged. See the
+[final comparison](docs/research-facet-results.md) and its assessment limitations.
+
+Experimental batch extraction can return bounded fact groups instead of one
+compound assertion. Each group contains at most six separately cited facts and
+at most 2,000 total fact-text characters. Code assigns each fact its own ID and
+checks its attribution and support independently in the existing batch call.
+`ResearchLimits.max_claims` bounds outer groups, so the flattened ledger can
+contain up to six times that many facts; the hosted comparison uses six groups
+and at most 36 facts. Its existing four-distinct-citation-pair envelope applies
+per group. Batch judgment and later-extraction context can encode repeated exact
+`(evidence_id, quote)` pairs once in a code-owned `citation_table`, with ordered
+`citation_refs` on each claim. This lossless encoding is selected only when both
+serialized characters and UTF-8 bytes decrease. All referenced source spans stay
+protected; reports and extractor responses retain inline citations. The context,
+response-byte, deadline and model-call caps do not increase. Individual mode and
+original one-pass extraction retain the legacy claim shape. See the
+[atomic protocol](docs/atomic-claim-protocol.md).
+
+In the repair candidate, a valid extractor-declared follow-up gap for a known
+question blocks `coverage_complete`, even when other claims for that question
+are supported. Later extractions receive compact prior supported claims and
+their cited spans within the existing context limit. This is context for
+reconsideration: the latest extraction supplies the current ledger, and its
+claims must pass attribution and contextual judgment again. Prior verdicts are
+never carried forward automatically. These changes add no model-response fields or
+extra search, context or model-call allowance.
+Both frozen batch candidates missed the recall-preservation gate: 12/15 facts
+initially and 13/15 after the bounded repair, versus the 15/15 individual
+reference. The default remains `individual`; batch remains experimental.
+See [repair results](docs/research-optimization-repair-results.md).
+
+The unattended helper reads process environment and global `.env` configuration;
+it does not load project `.claude/last30days.env`, Keychain, or pass stores.
+Supply needed provider/source keys through the process environment or global
+configuration. Provider endpoint overrides keep their existing validation rules.
+Compatible already-running local endpoints are optional; this helper does not
+download or start models. Live model/source APIs may charge for their calls.
+Unknown billing and transmission totals remain unknown in the report.
+
+Its default retrieval sources are Reddit, X, web, YouTube, Hacker News, and GitHub;
+`--search` explicitly selects other supported public sources. The helper's
+retrieval path disables browser cookies and research persistence.
+Model inputs use public evidence; local corpus rows and private URLs are excluded.
+The model receives the topic, questions, source excerpts, and claim context.
+The optional Jina reader receives public source URLs. Source fetches, provider
+calls, and their normal infrastructure can still create service-side logs;
+the helper's byte counters describe their stated scope, not a network packet
+capture. See [adaptive research design and evaluation](docs/adaptive-research.md).
+
+The development-only ChatGPT bridge in `examples/benchmark_chatgpt_bridge.py`
+also accepts `--coverage-mode {off,facets}` and
+`--retrieval-mode {serial,concurrent}`, defaulting to `off` and `serial`.
+Explicit concurrent mode overlaps admitted native retrieval subprocesses with
+hosted web acquisition and batches at most two public queries per hosted
+callback. It retains four logical queries total, each with its own two-search,
+three-opened-page, six-evidence-row and 4,000-character-excerpt quotas. Results
+merge in query order, native packet first. Page reads remain serial. The original
+arm rejects experimental coverage or concurrent retrieval settings. These are
+bridge options; the installed helper has no `--retrieval-mode` flag. See the
+[benchmark contract](docs/research-benchmark.md) for timing and callback accounting.
+
+The same development bridge accepts `--query-policy {legacy,preserve}`. Its
+default `legacy` policy retains the original first-sentence/` for ...` search
+shortening and 256-character limit. An adaptive candidate can explicitly use
+`preserve` to retain the caller's stripped initial and follow-up search text up
+to 1,000 characters in both native and hosted acquisition. The original arm
+requires `legacy`. Ranking text, source access, search quotas and semantic stages
+are unchanged; protocols and acquisition events record the policy and actual
+query. This option belongs only to the development benchmark bridge.
+
 ## First-run onboarding
 
 When no credential source shows completed setup, the skill runs consent-driven onboarding that the model drives in chat. A missing global `SETUP_COMPLETE=true` marker first loads the setup reference to check process environment, project config, and other supported credential sources; it does not by itself start onboarding. The flow takes one of three forms depending on the host:
