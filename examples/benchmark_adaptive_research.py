@@ -86,8 +86,12 @@ def normalize_sources(value: str) -> list[str]:
     return sources
 
 
-def query_for_topic(topic: str) -> str:
-    """Frozen, deterministic acquisition query; no model or answer-key input."""
+def query_for_topic(topic: str, *, policy: str = "legacy") -> str:
+    """Select an explicit bounded acquisition policy without model/key input."""
+    if policy == "preserve":
+        return topic.strip()[:1000]
+    if policy != "legacy":
+        raise ValueError("Query policy must be legacy or preserve")
     first = re.split(r"(?<=[.!?])\s+", topic.strip(), maxsplit=1)[0]
     first = re.sub(r"^Investigate\s+", "", first, flags=re.IGNORECASE)
     first = re.split(r"\s+for\s+", first, maxsplit=1, flags=re.IGNORECASE)[0]
@@ -284,14 +288,15 @@ def public_report(value: Any, public_url: Any) -> Any:
 
 
 def run_retrieval_arm(runtime: Any, audit: Any, schema: Any, public_url: Any, *,
-                      scripts: Path, case: dict, arm: str, manifest: dict, destination: Path) -> dict:
+                      scripts: Path, case: dict, arm: str, manifest: dict, destination: Path,
+                      query_policy: str = "legacy") -> dict:
     """Run one unmodified engine, with no credential/config inheritance."""
     sources = manifest["sources"]
     timeout = manifest["max_seconds_per_arm"]
     started = time.monotonic()
-    query = query_for_topic(case["topic"])
+    query = query_for_topic(case["topic"], policy=query_policy)
     event = {"arm": arm, "case_id": case["case_id"], "topic": case["topic"],
-             "search_query": query, "ranking_query": case["topic"],
+             "search_query": query, "ranking_query": case["topic"], "query_policy": query_policy,
              "attempted": True, "status": "error", "model_calls_attempted": 0,
              "retrieval_calls_attempted": 1, "retrieval_calls_succeeded": 0,
              "model_calls_succeeded": 0, "model_tokens": {"input": 0, "output": 0},

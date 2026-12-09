@@ -1,0 +1,1 @@
+Add an opt-in query-preservation policy to the development ChatGPT benchmark bridge so constructed follow-up subjects and requirements reach both acquisition paths within the existing query bound. Keep the original arm and default legacy policy unchanged.

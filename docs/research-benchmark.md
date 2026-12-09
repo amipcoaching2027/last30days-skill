@@ -174,6 +174,19 @@ Coverage validation failure leaves questions unresolved while independently vali
 claim verdicts survive. No new semantic stage is introduced. See the
 [adaptive contract](adaptive-research.md#optional-requested-facet-coverage).
 
+The development bridge also accepts `--query-policy {legacy,preserve}`. The
+default `legacy` policy keeps the existing first-sentence heuristic, removes a
+leading “Investigate” and the contextual ` for ...` suffix, and caps search text
+at 256 characters. The original arm requires that policy. An adaptive candidate
+can explicitly select `--query-policy preserve` to pass the caller's stripped
+search text, including its subject, sentences and `for` clauses, through native
+and hosted acquisition up to the existing 1,000-character query bound. It applies
+to the initial query and follow-ups; native acquisition does not shorten it again.
+Ranking text retains the caller's full query. Protocols, metrics and per-query
+acquisition events record the selected policy and actual search text. This is a
+benchmark option, with no new semantic stage, source access or search quota.
+It is not an installed skill/helper flag or a change to historical comparisons.
+
 Concurrent retrieval overlaps native subprocesses and hosted web acquisition.
 At most two admitted queries share a `web_search_batch` callback, with code-owned
 query IDs required exactly once in the response. Each query retains its two

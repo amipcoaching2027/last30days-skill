@@ -373,13 +373,17 @@ def merge_packets(packets: list[dict], topic: str, audit: Any, public_url: Any) 
 
 class SearchRecorder:
     def __init__(self, runtime, audit, schema, public_url, *, scripts, manifest, case_id, destination,
-                 deadline, model_bridge, host_web=False, retrieval_mode="serial"):
+                 deadline, model_bridge, host_web=False, retrieval_mode="serial", query_policy="legacy"):
         if retrieval_mode not in {"serial", "concurrent"}:
             raise ValueError("Retrieval mode must be serial or concurrent")
+        if query_policy not in {"legacy", "preserve"}:
+            raise ValueError("Query policy must be legacy or preserve")
         self.runtime, self.audit, self.schema, self.public_url = runtime, audit, schema, public_url
-        self.scripts, self.manifest, self.case_id, self.destination = scripts, manifest, case_id, destination
+        self.scripts, self.manifest, self.case_id, self.destination = scripts, dict(manifest), case_id, destination
+        self.manifest["query_policy"] = query_policy
         self.deadline, self.bridge, self.host_web, self.events = deadline, model_bridge, host_web, []
         self.retrieval_mode = retrieval_mode
+        self.query_policy = query_policy
 
     def __call__(self, query: str, *, timeout_s: float) -> dict:
         if self.retrieval_mode == "concurrent":
@@ -392,7 +396,7 @@ class SearchRecorder:
         manifest = {**self.manifest, "max_seconds_per_arm": allowed}
         event = ACQUISITION.run_retrieval_arm(self.runtime, self.audit, self.schema, self.public_url,
             scripts=self.scripts, case={"case_id": self.case_id, "topic": query}, arm="engine",
-            manifest=manifest, destination=directory)
+            manifest=manifest, destination=directory, query_policy=self.query_policy)
         self.events.append(event)
         if event["status"] == "ok":
             packet = json.loads((directory / "evidence-packet.json").read_text(encoding="utf-8"))
@@ -438,7 +442,8 @@ class SearchRecorder:
         slots = []
         for offset, query in enumerate(queries):
             number = first + offset
-            event = {"search_query": ACQUISITION.query_for_topic(query), "status": "waiting",
+            event = {"search_query": ACQUISITION.query_for_topic(query, policy=self.query_policy),
+                     "query_policy": self.query_policy, "status": "waiting",
                      "retrieval_batch_id": batch_id, "retrieval_batch_size": len(queries),
                      "retrieval_mode": "concurrent", "logical_query_id": f"QRY{number:04d}"}
             self.events.append(event)
@@ -453,7 +458,7 @@ class SearchRecorder:
                     raise TimeoutError("Retrieval deadline exhausted")
                 event = ACQUISITION.run_retrieval_arm(self.runtime, self.audit, self.schema, self.public_url,
                     scripts=self.scripts, case={"case_id": self.case_id, "topic": query}, arm="engine",
-                    manifest=manifest, destination=directory)
+                    manifest=manifest, destination=directory, query_policy=self.query_policy)
                 packet = (json.loads((directory / "evidence-packet.json").read_text(encoding="utf-8"))
                           if event["status"] == "ok" else None)
                 return event, packet
@@ -681,6 +686,8 @@ def build_parser():
     parser.add_argument("--planning-mode", choices=("model", "direct"), default="model")
     parser.add_argument("--coverage-mode", choices=("off", "facets"), default="off")
     parser.add_argument("--retrieval-mode", choices=("serial", "concurrent"), default="serial")
+    parser.add_argument("--query-policy", choices=("legacy", "preserve"), default="legacy",
+                        help="Opt in to retaining caller search text up to 1000 characters (adaptive only)")
     parser.add_argument("--max-page-reads", default=6, type=_page_read_limit)
     parser.add_argument("--host-web-search", action="store_true")
     return parser
@@ -691,6 +698,8 @@ def run(args):
         raise ValueError("Original one-pass arm does not support direct planning")
     if args.arm == "original" and (args.coverage_mode != "off" or args.retrieval_mode != "serial"):
         raise ValueError("Original one-pass arm does not support experimental coverage or retrieval modes")
+    if args.arm == "original" and args.query_policy != "legacy":
+        raise ValueError("Original one-pass arm requires the legacy query policy")
     if args.coverage_mode == "facets" and args.judgment_mode != "batch":
         raise ValueError("Facet coverage requires batch judgments")
     cases = ACQUISITION.load_cases(args.topics_json)
@@ -724,10 +733,12 @@ def run(args):
                              deadline=deadline, response_timeout=args.response_timeout,
                              max_model_calls=args.max_model_calls,
                              instruction_resolver=getattr(runtime, "stage_instruction", None))
-    manifest = {"sources": ACQUISITION.normalize_sources(args.search), "as_of": args.as_of, "days": args.days}
+    manifest = {"sources": ACQUISITION.normalize_sources(args.search), "as_of": args.as_of,
+                "days": args.days, "query_policy": args.query_policy}
     search = SearchRecorder(runtime, audit, schema, public_url, scripts=engine_scripts, manifest=manifest,
         case_id=args.case_id, destination=destination / "retrieval", deadline=deadline,
-        model_bridge=bridge, host_web=args.host_web_search, retrieval_mode=args.retrieval_mode)
+        model_bridge=bridge, host_web=args.host_web_search, retrieval_mode=args.retrieval_mode,
+        query_policy=args.query_policy)
     page_reader = runtime.KeylessPageReader(companion) if args.max_page_reads else None
     reader = PageRecorder(page_reader, destination / "pages", deadline, max_reads=args.max_page_reads)
     atomic_extraction = (args.arm == "adaptive" and args.judgment_mode == "batch"
@@ -739,6 +750,8 @@ def run(args):
         "judgment_mode": args.judgment_mode if args.arm == "adaptive" else "unassessed",
         "planning_mode": args.planning_mode if args.arm == "adaptive" else "not_applicable",
         "coverage_mode": args.coverage_mode, "retrieval_mode": args.retrieval_mode,
+        "query_policy": args.query_policy,
+        "acquisition_query_limit_chars": 1000 if args.query_policy == "preserve" else 256,
         "hosted_web_limits": {"max_logical_queries": 4, "max_searches_per_query": 2,
             "max_opened_pages_per_query": 3, "max_evidence_rows_per_query": 6,
             "max_queries_per_callback": 2,
@@ -777,6 +790,7 @@ def run(args):
     report["metrics"]["planning_mode"] = protocol["planning_mode"]
     report["metrics"]["coverage_mode"] = protocol["coverage_mode"]
     report["metrics"]["retrieval_mode"] = protocol["retrieval_mode"]
+    report["metrics"]["query_policy"] = protocol["query_policy"]
     report["metrics"]["citation_encoding"] = protocol["citation_encoding"]
     report["metrics"]["page_read_limit"] = args.max_page_reads
     report["metrics"]["extraction_protocol"] = protocol["extraction_protocol"]

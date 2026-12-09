@@ -116,6 +116,23 @@ def test_query_normalization_is_deterministic_and_keeps_version_numbers(topic, e
     assert benchmark.query_for_topic(topic) == expected
 
 
+@pytest.mark.parametrize("query", [
+    "Investigate Nimbus transport for a concurrent deployment. Explain default settings and build requirements.",
+    "Explain platform requirements for multi-process use. Investigate Nimbus transport and its configuration.",
+    "Investigate Nimbus for Teams. Explain configuration.",
+    "Investigate Nimbus. " + "bounded context " * 80,
+])
+def test_preserve_query_policy_retains_sentences_for_clauses_and_existing_bound(query):
+    assert benchmark.query_for_topic(query, policy="preserve") == query[:1000]
+    assert len(benchmark.query_for_topic(query, policy="preserve")) <= 1000
+    assert benchmark.query_for_topic(query) == benchmark.query_for_topic(query, policy="legacy")
+
+
+def test_unknown_query_policy_is_rejected():
+    with pytest.raises(ValueError, match="Query policy"):
+        benchmark.query_for_topic("Public query", policy="unknown")
+
+
 def test_snapshot_extraction_uses_git_archive_without_checkout(tmp_path, monkeypatch):
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:") as writer:

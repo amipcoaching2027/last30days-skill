@@ -212,6 +212,15 @@ arm rejects experimental coverage or concurrent retrieval settings. These are
 bridge options; the installed helper has no `--retrieval-mode` flag. See the
 [benchmark contract](docs/research-benchmark.md) for timing and callback accounting.
 
+The same development bridge accepts `--query-policy {legacy,preserve}`. Its
+default `legacy` policy retains the original first-sentence/` for ...` search
+shortening and 256-character limit. An adaptive candidate can explicitly use
+`preserve` to retain the caller's stripped initial and follow-up search text up
+to 1,000 characters in both native and hosted acquisition. The original arm
+requires `legacy`. Ranking text, source access, search quotas and semantic stages
+are unchanged; protocols and acquisition events record the policy and actual
+query. This option belongs only to the development benchmark bridge.
+
 ## First-run onboarding
 
 When no credential source shows completed setup, the skill runs consent-driven onboarding that the model drives in chat. A missing global `SETUP_COMPLETE=true` marker first loads the setup reference to check process environment, project config, and other supported credential sources; it does not by itself start onboarding. The flow takes one of three forms depending on the host:

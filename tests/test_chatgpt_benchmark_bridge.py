@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import time
+from types import SimpleNamespace
 from threading import Event
 from copy import deepcopy
 from pathlib import Path
@@ -125,12 +126,15 @@ def test_cli_judgment_mode_and_page_read_limits():
     assert (custom.judgment_mode, custom.max_page_reads) == ("individual", 0)
     assert defaults.planning_mode == "model"
     assert (defaults.coverage_mode, defaults.retrieval_mode) == ("off", "serial")
+    assert defaults.query_policy == "legacy"
+    assert bridge.build_parser().parse_args(_cli_args() + ["--query-policy", "preserve"]).query_policy == "preserve"
     assert bridge.build_parser().parse_args(_cli_args() + ["--planning-mode", "direct"]).planning_mode == "direct"
 
 
 @pytest.mark.parametrize("flags", [
     ["--arm", "original", "--coverage-mode", "facets"],
     ["--arm", "original", "--retrieval-mode", "concurrent"],
+    ["--arm", "original", "--query-policy", "preserve"],
     ["--coverage-mode", "facets", "--judgment-mode", "individual"],
 ])
 def test_experimental_modes_reject_incompatible_runs_before_reading_inputs(flags, monkeypatch):
@@ -436,8 +440,8 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
             return {}
     class Search:
         events = []
-        def __init__(self, *_args, **_kwargs):
-            pass
+        def __init__(self, *_args, **kwargs):
+            observed["search_query_policy"] = kwargs["query_policy"]
         def search_many(self, *_args, **_kwargs):
             pytest.fail("Fixture controller must not run retrieval")
     def forbidden_reader(*_args, **_kwargs):
@@ -451,7 +455,7 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
     monkeypatch.setattr(bridge, "SearchRecorder", Search)
     monkeypatch.setattr(core, "ResearchController", Controller)
     monkeypatch.setattr(core, "render_markdown", lambda _r: "Fixture")
-    extra = (["--retrieval-mode", "concurrent"] if experimental else [])
+    extra = (["--retrieval-mode", "concurrent", "--query-policy", "preserve"] if experimental else [])
     if experimental and mode == "batch":
         extra += ["--coverage-mode", "facets"]
     args = bridge.build_parser().parse_args(_cli_args() + ["--output-dir", str(tmp_path / "result"),
@@ -467,6 +471,8 @@ def test_run_passes_mode_and_shared_budgets_without_live_adapters(tmp_path, monk
     assert ("coverage_mode" in observed) is (experimental and mode == "batch")
     assert report["benchmark_protocol"]["retrieval_mode"] == report["metrics"]["retrieval_mode"] == args.retrieval_mode
     assert report["benchmark_protocol"]["coverage_mode"] == report["metrics"]["coverage_mode"] == args.coverage_mode
+    assert report["benchmark_protocol"]["query_policy"] == report["metrics"]["query_policy"] == observed["search_query_policy"] == args.query_policy
+    assert report["benchmark_protocol"]["acquisition_query_limit_chars"] == (1000 if experimental else 256)
     assert observed["limits"].max_model_calls == observed["bridge_model_limit"] == 12
     assert report["benchmark_protocol"]["judgment_mode"] == report["metrics"]["judgment_mode"] == mode
     assert report["benchmark_protocol"]["page_reads"] == report["metrics"]["page_read_limit"] == 0
@@ -559,6 +565,60 @@ def _search_recorder(tmp_path, model, mode="concurrent", host_web=True):
         manifest={"as_of": "2026-12-06", "days": 30, "sources": ["web"]}, case_id="FIXTURE",
         destination=tmp_path / "retrieval", deadline=time.monotonic()+10,
         model_bridge=model, host_web=host_web, retrieval_mode=mode)
+
+
+@pytest.mark.parametrize("mode", ["serial", "concurrent"])
+@pytest.mark.parametrize("policy", ["legacy", "preserve"])
+def test_query_policy_reaches_native_engine_and_hosted_search_without_second_shortening(tmp_path, mode, policy):
+    import research_agent
+    from lib import subproc
+    native_queries, hosted_queries = [], []
+    initial = "Investigate Nimbus for Teams for a developer. Explain default settings and build requirements. "
+    initial += "x" * (1000 - len(initial))
+    followup = "Explain platform requirements for multi-process use. Investigate Nimbus transport and its configuration."
+    queries = [initial, followup]
+    expected = [bridge.ACQUISITION.query_for_topic(query, policy=policy) for query in queries]
+
+    def engine(command, **options):
+        plan = json.loads(options["input_text"])["subqueries"][0]
+        native_queries.append((command[-1], plan["search_query"], plan["ranking_query"]))
+        assert command[-2] == "--"
+        assert plan["sources"] == ["grounding"]
+        return subproc.SubprocResult(0, "{}", "")
+
+    def hosted(stage, payload, **_options):
+        assert (payload["max_queries"], payload["max_opened_pages"]) == (2, 3)
+        if stage == "web_search_batch":
+            assert (payload["max_queries_total"], payload["max_opened_pages_total"],
+                    payload["max_evidence_rows_total"]) == (4, 6, 12)
+            hosted_queries.extend(row["query"] for row in payload["queries"])
+            return {"results": [{"query_id": row["query_id"], "evidence": []}
+                                for row in payload["queries"]]}
+        assert stage == "web_search"
+        hosted_queries.append(payload["query"])
+        return {"evidence": []}
+
+    runtime = SimpleNamespace(_ENGINE_WRAPPER="fixture", _child_environment=research_agent._child_environment,
+                              subproc=SimpleNamespace(run_with_timeout=engine))
+    audit = SimpleNamespace(_evidence_index=evidence_audit._evidence_index,
+                            build_packet=lambda _raw: packet("Authored synthetic public evidence"),
+                            packet_id=evidence_audit.packet_id)
+    schema = SimpleNamespace(report_from_dict=lambda raw: raw, without_sources=lambda raw, _excluded: raw,
+                             to_dict=lambda raw: raw)
+    recorder = bridge.SearchRecorder(runtime, audit, schema, _public_url, scripts=tmp_path,
+        manifest={"as_of": "2026-12-06", "days": 30, "sources": ["grounding"]}, case_id="SYNTHETIC",
+        destination=tmp_path / "retrieval", deadline=time.monotonic()+10, model_bridge=hosted,
+        host_web=True, retrieval_mode=mode, query_policy=policy)
+    results = recorder.search_many(queries, timeout_s=5)
+    assert len(results) == len(recorder.events) == 2
+    assert sorted(native_queries) == sorted((actual, actual, original) for actual, original in zip(expected, queries))
+    assert hosted_queries == expected
+    assert [event["search_query"] for event in recorder.events] == expected
+    assert all(event["query_policy"] == recorder.manifest["query_policy"] == policy for event in recorder.events)
+    assert all(event["retrieval_calls_attempted"] == event["retrieval_calls_succeeded"] == 1 for event in recorder.events)
+    for index, query in enumerate(expected, start=1):
+        event = json.loads((tmp_path / "retrieval" / f"search-{index:02d}" / "measurement.json").read_text())
+        assert (event["search_query"], event["query_policy"]) == (query, policy)
 
 
 def test_concurrent_retrieval_overlaps_all_native_queries_and_hosted_work_with_stable_packet_order(tmp_path, monkeypatch):
