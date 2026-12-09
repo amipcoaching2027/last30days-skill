@@ -192,14 +192,6 @@ summary. This adds no model stage or budget. Its prior live comparison and
 subsequent developer screening failed combined acceptance gates; do not change
 the default or claim exhaustive coverage.
 
-Experimental batch extraction uses the smallest complete fact set required by
-the request, with no target fact count. Each fact carries its own source scope,
-including applicability supplied by surrounding context. Facet judgment checks
-that scope independently and requires each gap to identify an unanswered part
-of the original request. Available optional background or inspection methods
-do not create new obligations. This support/call repair awaits its frozen live
-comparison; typed judgments and software checks do not establish accuracy.
-
 The development comparison bridge also has an explicit concurrent-retrieval
 mode. It can batch at most two hosted public queries while overlapping native
 retrieval, under the same per-query quotas and four-logical-query total. It
