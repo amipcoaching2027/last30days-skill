@@ -111,15 +111,6 @@ When enabled, reports retain the per-question coverage status, validation,
 missing aspects and reason, plus each round's assessment history. With coverage
 off, earlier payloads and report shapes remain unchanged.
 
-Facet mode also selects task-relevant context from pages already fetched by the
-bounded reader. It retains at most two separate exact source intervals, totaling
-at most 4,000 characters per page. Each interval has its own evidence ID and
-source offsets; a citation cannot bridge omitted text. Selection uses the public
-task, adds no model call or network request, and preserves the existing evidence,
-document and serialized-context caps. It can still miss a relevant qualification;
-selection is not a support judgment. The default coverage mode keeps prefix
-excerpts.
-
 These interfaces were exercised in the frozen 20-output comparison. Software
 checks passed, but accuracy, regression-support, call-count and timing gates
 failed. A typed complete result remains a model assessment; it did not establish

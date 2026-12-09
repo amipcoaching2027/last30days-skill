@@ -140,13 +140,6 @@ leave the questions unresolved; gaps are never silently truncated. Independently
 valid claim verdicts survive invalid coverage data. Completeness cannot approve
 a claim or bypass its citation and support checks.
 
-Facet mode retains up to two separate task-relevant exact passages from an
-already fetched page, totaling at most 4,000 characters. Source offsets and
-separate evidence IDs prevent a quote from spanning omitted text. The existing
-page-read, evidence and serialized-context budgets still apply, and no extra
-search or semantic call is added. Selection can omit relevant material; default
-coverage `off` continues using prefix excerpts.
-
 Facet assessment uses the full unchanged topic, including in model-planning
 mode. Missing aspects reach the next extraction as task requirements and lead
 bounded follow-up queries, with the gap placed before the existing query seed.

@@ -1,1 +1,0 @@
-Select bounded, separate exact passages from already fetched pages in experimental facet-coverage mode, retaining source offsets and the existing total page-text, evidence, document and context limits.
